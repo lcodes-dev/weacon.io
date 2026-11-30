@@ -2362,7 +2362,15 @@ pub struct Chat {
     pub task: Option<String>,
     /// The group its agent answers in, when its owner called it there.
     pub group_id: Option<String>,
+    /// Whether an agent outside Weacon works in it, which has no machine.
+    pub outside: bool,
+    /// How an outside agent's work ended, and when it last reported.
+    pub outcome: Option<String>,
+    pub reported_at: Option<i64>,
 }
+
+/// Seconds with no call after which an outside agent's work shows as stopped.
+pub const OUTSIDE_WORK_STOPS_AFTER: i64 = 2 * 60 * 60;
 
 /// The chats of a team that a member may read, newest first, or only the one with `id`. A
 /// chat of a group is read by that group's members alone.
@@ -2374,10 +2382,12 @@ pub async fn chats(
 ) -> sqlx::Result<Vec<Chat>> {
     sqlx::query_as!(
         Chat,
-        r#"SELECT c.id, c.title, c.agent, c.branch, c.running AS "running: bool", c.project_id,
+        r#"SELECT c.id, c.title, c.agent, c.branch, c.project_id,
+                  c.running = 1 AND (c.outside = 0 OR c.reported_at > unixepoch() - ?4) AS "running!: bool",
                   p.name AS project, c.user_id, u.name AS user, c.machine_id, m.name AS "machine?",
                   c.pull_number, c.pull_url, c.hosts AS "hosts: Json<Vec<String>>", c.task_id,
-                  p.key || '-' || t.number || ' ' || t.title AS "task?: String", c.group_id
+                  p.key || '-' || t.number || ' ' || t.title AS "task?: String", c.group_id,
+                  c.outside AS "outside: bool", c.outcome, c.reported_at
            FROM projects p JOIN chats c ON c.project_id = p.id JOIN users u ON u.id = c.user_id
            LEFT JOIN machines m ON m.id = c.machine_id LEFT JOIN tasks t ON t.id = c.task_id
            WHERE p.team_id = ?1 AND (?2 IS NULL OR c.id = ?2)
@@ -2386,7 +2396,8 @@ pub async fn chats(
            ORDER BY c.id DESC"#,
         team_id,
         id,
-        user_id
+        user_id,
+        OUTSIDE_WORK_STOPS_AFTER
     )
     .fetch_all(pool)
     .await
@@ -2678,7 +2689,7 @@ pub async fn running_chats(
         r#"SELECT c.id, p.team_id, c.agent, c.branch, c.asked, c.session, c.heard, p.repo,
                   c.hosts AS "hosts: Json<Vec<String>>", c.tools_token
            FROM chats c JOIN projects p ON p.id = c.project_id
-           WHERE c.machine_id IS ? AND c.running = 1"#,
+           WHERE c.machine_id IS ? AND c.running = 1 AND c.outside = 0"#,
         machine_id
     )
     .fetch_all(pool)
@@ -2943,6 +2954,316 @@ pub async fn note_chat(
 ) -> sqlx::Result<()> {
     let mut tx = pool.begin().await?;
     add_chat_event(&mut tx, chat_id, body).await?;
+    tx.commit().await
+}
+
+/// A client that registered itself, for an agent with no metadata document.
+pub struct AgentClient {
+    pub name: String,
+    pub redirect_uris: Json<Vec<String>>,
+}
+
+pub async fn register_agent_client(
+    pool: &SqlitePool,
+    name: &str,
+    redirect_uris: &[String],
+) -> sqlx::Result<String> {
+    let id = new_id();
+    let redirect_uris = Json(redirect_uris);
+    sqlx::query!(
+        "INSERT INTO agent_clients (id, name, redirect_uris, created_at) VALUES (?, ?, ?, unixepoch())",
+        id,
+        name,
+        redirect_uris
+    )
+    .execute(pool)
+    .await?;
+    Ok(id)
+}
+
+pub async fn agent_client(pool: &SqlitePool, id: &str) -> sqlx::Result<Option<AgentClient>> {
+    sqlx::query_as!(
+        AgentClient,
+        r#"SELECT name, redirect_uris AS "redirect_uris: Json<Vec<String>>" FROM agent_clients WHERE id = ?"#,
+        id
+    )
+    .fetch_optional(pool)
+    .await
+}
+
+/// What a person allowed an agent, until the agent trades the code for tokens.
+pub struct NewGrant<'a> {
+    pub user_id: &'a str,
+    pub team_id: &'a str,
+    pub client_id: &'a str,
+    pub client_name: &'a str,
+    pub code_hash: &'a str,
+    pub code_challenge: &'a str,
+    pub redirect_uri: &'a str,
+}
+
+pub async fn grant_code(
+    pool: &SqlitePool,
+    grant: &NewGrant<'_>,
+    expires_at: i64,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        "DELETE FROM agent_grants WHERE access_hash IS NULL AND code_expires_at < unixepoch()"
+    )
+    .execute(pool)
+    .await?;
+    let id = new_id();
+    sqlx::query!(
+        "INSERT INTO agent_grants (id, user_id, team_id, client_id, client_name, code_hash,
+                                   code_expires_at, code_challenge, redirect_uri, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())",
+        id,
+        grant.user_id,
+        grant.team_id,
+        grant.client_id,
+        grant.client_name,
+        grant.code_hash,
+        expires_at,
+        grant.code_challenge,
+        grant.redirect_uri
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// A grant whose code was just used, which no second use finds.
+pub struct CodeGrant {
+    pub id: String,
+    pub client_id: String,
+    pub code_challenge: String,
+    pub redirect_uri: String,
+}
+
+pub async fn take_code(pool: &SqlitePool, code_hash: &str) -> sqlx::Result<Option<CodeGrant>> {
+    sqlx::query_as!(
+        CodeGrant,
+        r#"UPDATE agent_grants SET code_hash = NULL
+           WHERE code_hash = ? AND code_expires_at > unixepoch()
+           RETURNING id AS "id!", client_id AS "client_id!", code_challenge AS "code_challenge!",
+                     redirect_uri AS "redirect_uri!""#,
+        code_hash
+    )
+    .fetch_optional(pool)
+    .await
+}
+
+/// Hashes of a grant's tokens, which replace the ones it had.
+pub struct Tokens<'a> {
+    pub access_hash: &'a str,
+    pub access_expires_at: i64,
+    pub refresh_hash: &'a str,
+}
+
+pub async fn set_grant_tokens(
+    pool: &SqlitePool,
+    id: &str,
+    tokens: &Tokens<'_>,
+) -> sqlx::Result<()> {
+    sqlx::query!(
+        "UPDATE agent_grants SET access_hash = ?, access_expires_at = ?, refresh_hash = ? WHERE id = ?",
+        tokens.access_hash,
+        tokens.access_expires_at,
+        tokens.refresh_hash,
+        id
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Gives the grant of a refresh token new tokens, which ends that refresh token. False for one that is unknown or ended.
+pub async fn refresh_grant(
+    pool: &SqlitePool,
+    refresh_hash: &str,
+    client_id: &str,
+    tokens: &Tokens<'_>,
+) -> sqlx::Result<bool> {
+    let refreshed = sqlx::query!(
+        "UPDATE agent_grants SET access_hash = ?, access_expires_at = ?, refresh_hash = ?
+         WHERE refresh_hash = ? AND client_id = ?",
+        tokens.access_hash,
+        tokens.access_expires_at,
+        tokens.refresh_hash,
+        refresh_hash,
+        client_id
+    )
+    .execute(pool)
+    .await?;
+    Ok(refreshed.rows_affected() == 1)
+}
+
+pub async fn revoke_grant(pool: &SqlitePool, token_hash: &str) -> sqlx::Result<()> {
+    sqlx::query!(
+        "DELETE FROM agent_grants WHERE access_hash = ?1 OR refresh_hash = ?1",
+        token_hash
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// An outside agent that calls with an access token, and whom it works for.
+pub struct Grant {
+    pub user_id: String,
+    pub team_id: String,
+    pub client_name: String,
+}
+
+/// The grant of an access token that hasn't expired, while its person is still in its team. Notes that it was used.
+pub async fn grant_by_access(pool: &SqlitePool, access_hash: &str) -> sqlx::Result<Option<Grant>> {
+    sqlx::query_as!(
+        Grant,
+        r#"UPDATE agent_grants SET used_at = unixepoch()
+           WHERE access_hash = ? AND access_expires_at > unixepoch() AND EXISTS (
+               SELECT 1 FROM team_members m
+               WHERE m.team_id = agent_grants.team_id AND m.user_id = agent_grants.user_id)
+           RETURNING user_id AS "user_id!", team_id AS "team_id!", client_name AS "client_name!""#,
+        access_hash
+    )
+    .fetch_optional(pool)
+    .await
+}
+
+/// An agent a person let in, as "Connect your agent" lists it.
+#[derive(Serialize)]
+pub struct ConnectedAgent {
+    pub id: String,
+    pub name: String,
+    pub team: String,
+    pub used_at: Option<i64>,
+    pub created_at: i64,
+}
+
+pub async fn connected_agents(
+    pool: &SqlitePool,
+    user_id: &str,
+) -> sqlx::Result<Vec<ConnectedAgent>> {
+    sqlx::query_as!(
+        ConnectedAgent,
+        r#"SELECT g.id, g.client_name AS name, t.name AS team, g.used_at, g.created_at
+           FROM agent_grants g JOIN teams t ON t.id = g.team_id
+           JOIN team_members m ON m.team_id = g.team_id AND m.user_id = g.user_id
+           WHERE g.user_id = ? AND g.refresh_hash IS NOT NULL
+           ORDER BY g.created_at DESC"#,
+        user_id
+    )
+    .fetch_all(pool)
+    .await
+}
+
+pub async fn disconnect_agent(pool: &SqlitePool, user_id: &str, id: &str) -> sqlx::Result<bool> {
+    let deleted = sqlx::query!(
+        "DELETE FROM agent_grants WHERE id = ? AND user_id = ?",
+        id,
+        user_id
+    )
+    .execute(pool)
+    .await?;
+    Ok(deleted.rows_affected() == 1)
+}
+
+/// Starts an outside agent's work on a task, as a chat with no machine, and gives its number among the task's works.
+pub async fn start_work(
+    pool: &SqlitePool,
+    task: &Task,
+    project_id: &str,
+    grant: &Grant,
+    branch: &str,
+) -> sqlx::Result<(String, i64)> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let id = new_id();
+    let number = sqlx::query_scalar!(
+        r#"INSERT INTO chats (id, project_id, user_id, agent, title, branch, asked, task_id, outside,
+                              work_number, reported_at, created_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', ?7, 1,
+                   (SELECT COALESCE(MAX(work_number), 0) + 1 FROM chats WHERE task_id = ?7),
+                   unixepoch(), unixepoch())
+           RETURNING work_number AS "work_number!""#,
+        id,
+        project_id,
+        grant.user_id,
+        grant.client_name,
+        task.title,
+        branch,
+        task.id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    let started = serde_json::json!({"kind": "started", "branch": branch});
+    add_chat_event(&mut tx, &id, &started).await?;
+    tx.commit().await?;
+    Ok((id, number))
+}
+
+/// An outside agent's work, named by its project's key, its task's number and its own.
+pub struct Work {
+    pub chat_id: String,
+    pub user_id: String,
+}
+
+pub async fn work(
+    pool: &SqlitePool,
+    team_id: &str,
+    (key, task_number, work_number): (&str, i64, i64),
+) -> sqlx::Result<Option<Work>> {
+    sqlx::query_as!(
+        Work,
+        r#"SELECT c.id AS chat_id, c.user_id
+           FROM chats c JOIN tasks t ON t.id = c.task_id JOIN projects p ON p.id = c.project_id
+           WHERE p.team_id = ? AND p.key = ? COLLATE NOCASE AND t.number = ? AND c.work_number = ?
+             AND c.outside = 1"#,
+        team_id,
+        key,
+        task_number,
+        work_number
+    )
+    .fetch_optional(pool)
+    .await
+}
+
+/// Adds what an outside agent says it is doing, which makes its work running again.
+pub async fn report_work(pool: &SqlitePool, chat_id: &str, text: &str) -> sqlx::Result<()> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query!(
+        "UPDATE chats SET running = 1, reported_at = unixepoch() WHERE id = ?",
+        chat_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    let said = serde_json::json!({"kind": "said", "text": text});
+    add_chat_event(&mut tx, chat_id, &said).await?;
+    tx.commit().await
+}
+
+/// Ends an outside agent's work with how it went, and its pull request if it opened one.
+pub async fn finish_work(
+    pool: &SqlitePool,
+    chat_id: &str,
+    outcome: &str,
+    pull: Option<(i64, &str)>,
+) -> sqlx::Result<()> {
+    let (pull_number, pull_url) = pull.unzip();
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query!(
+        "UPDATE chats SET running = 0, reported_at = unixepoch(), outcome = ?,
+                pull_number = COALESCE(?, pull_number), pull_url = COALESCE(?, pull_url)
+         WHERE id = ?",
+        outcome,
+        pull_number,
+        pull_url,
+        chat_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    let finished =
+        serde_json::json!({"kind": "finished", "outcome": outcome, "pull_url": pull_url});
+    add_chat_event(&mut tx, chat_id, &finished).await?;
     tx.commit().await
 }
 

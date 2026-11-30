@@ -1,6 +1,6 @@
 # Plan 43: working on tasks from your own agent
 
-**Status: planned**
+**Status: in progress**
 
 <!-- Status is one of: planned, in progress, done. Tick each step as it lands; the plan is done when every step is ticked. -->
 
@@ -92,9 +92,11 @@ The server is its own OAuth server, for MCP clients only, and keeps it small:
 ## Steps
 
 - [ ] Try Claude Code, Codex and Cursor against a stand-in server: which MCP version each sends, whether each signs in with a client document or only with dynamic registration, and whether each shows the server's instructions to its model
-- [ ] Server: the grants, the OAuth addresses and the `authorize` page, with their tests
-- [ ] Server: the tools for an access token, `projects` and `project`, and the server's instructions, with their tests
-- [ ] Server and web app: `start_work`, `report` and `finish_work`, and an outside chat in a task's Agent chats, the Inbox and My agents
-- [ ] Web app: "Connect your agent", with each agent's command and Disconnect
-- [ ] Docs: `docs/architecture.md`
+  - Claude Code 2.1 was tried against a local server on 30 November: it finds the sign-in from the `401`, and gives its client document, `https://claude.ai/oauth/claude-code-client-metadata`, with redirects at `http://localhost/callback` and `http://127.0.0.1/callback`. Codex and Cursor couldn't be tried in the cloud, and both were last known to register dynamically, so dynamic registration is built too. Left: Codex and Cursor, and whether each shows the instructions.
+- [x] Server: the grants, the OAuth addresses and the `authorize` page, with their tests
+- [x] Server: the tools for an access token, `projects` and `project`, and the server's instructions, with their tests
+- [x] Server and web app: `start_work`, `report` and `finish_work`, and an outside chat in a task's chats and the sidebar
+- [ ] An outside chat in the Inbox and My agents, and private to its person, which come with plan 42
+- [x] Web app: "Connect your agent", with each agent's command and Disconnect, next to Machines in today's sidebar until plan 42 makes the team card's menu
+- [x] Docs: `docs/architecture.md`
 - [ ] Checked by hand on ContentWrite, with each of the three agents: it signs in, finds the project from its repository, works a task through to a pull request, and shows on the task while it works

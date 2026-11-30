@@ -5,6 +5,7 @@ import { BrowserRouter, Route, Routes } from "react-router"
 import { api, type Session } from "./api"
 import "./app.css"
 import { Shell } from "./components/Shell"
+import { Allow } from "./routes/Allow"
 import { Invite } from "./routes/Invite"
 import { SignIn } from "./routes/SignIn"
 
@@ -35,6 +36,7 @@ function App() {
           </Suspense>
         }
       />
+      <Route path="/oauth/authorize" element={user ? <Allow user={user} /> : <SignIn setup={setup_needed} />} />
       <Route path="*" element={user ? <Shell user={user} /> : <SignIn setup={setup_needed} />} />
     </Routes>
   )

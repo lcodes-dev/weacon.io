@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM agent_grants WHERE access_hash = ?1 OR refresh_hash = ?1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": []
+  },
+  "hash": "29c72d41bdd895927876d03be9a8e14b7aedef531138018bc26e00843c5c658d"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "DELETE FROM agent_grants WHERE access_hash IS NULL AND code_expires_at < unixepoch()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "e1c18d659acc23973fea32ac5f0999e9951868133ba41953a8f9e74a1339c876"
+}

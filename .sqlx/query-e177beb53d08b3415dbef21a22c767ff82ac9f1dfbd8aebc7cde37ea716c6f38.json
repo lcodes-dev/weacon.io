@@ -1,0 +1,26 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO chats (id, project_id, user_id, agent, title, branch, asked, task_id, outside,\n                              work_number, reported_at, created_at)\n           VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', ?7, 1,\n                   (SELECT COALESCE(MAX(work_number), 0) + 1 FROM chats WHERE task_id = ?7),\n                   unixepoch(), unixepoch())\n           RETURNING work_number AS \"work_number!\"",
+  "describe": {
+    "columns": [
+      {
+        "name": "work_number!",
+        "ordinal": 0,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "chats",
+            "name": "work_number"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 7
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "e177beb53d08b3415dbef21a22c767ff82ac9f1dfbd8aebc7cde37ea716c6f38"
+}

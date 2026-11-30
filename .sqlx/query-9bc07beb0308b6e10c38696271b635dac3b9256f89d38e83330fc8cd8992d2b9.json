@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE chats SET reported_at = reported_at - 3 * 60 * 60",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 0
+    },
+    "nullable": []
+  },
+  "hash": "9bc07beb0308b6e10c38696271b635dac3b9256f89d38e83330fc8cd8992d2b9"
+}

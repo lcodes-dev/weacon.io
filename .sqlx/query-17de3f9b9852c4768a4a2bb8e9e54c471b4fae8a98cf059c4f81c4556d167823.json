@@ -1,0 +1,38 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT c.id AS chat_id, c.user_id\n           FROM chats c JOIN tasks t ON t.id = c.task_id JOIN projects p ON p.id = c.project_id\n           WHERE p.team_id = ? AND p.key = ? COLLATE NOCASE AND t.number = ? AND c.work_number = ?\n             AND c.outside = 1",
+  "describe": {
+    "columns": [
+      {
+        "name": "chat_id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "chats",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "user_id",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "chats",
+            "name": "user_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": [
+      false,
+      false
+    ]
+  },
+  "hash": "17de3f9b9852c4768a4a2bb8e9e54c471b4fae8a98cf059c4f81c4556d167823"
+}

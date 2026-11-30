@@ -1,6 +1,6 @@
 use tracing::info;
 use tracing_subscriber::EnvFilter;
-use weacon_server::{AppState, db, map, router, secrets};
+use weacon_server::{AppState, db, map, oauth, router, secrets};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -42,6 +42,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         files,
         embed: doc_search::embed,
         server_key,
+        client_documents: oauth::fetch_document,
     };
     db::fail_interrupted_docs(&state.pool).await?;
     db::end_interrupted_weacon_calls(&state.pool).await?;
