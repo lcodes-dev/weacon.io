@@ -199,6 +199,7 @@ svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-widt
 @keyframes bl{50%{opacity:.25}}
 .comp{border:1px solid var(--fld);border-radius:var(--r-c);background:var(--sur);padding:10px 12px;display:flex;flex-direction:column;gap:8px;max-width:780px;margin:0 auto;width:100%}
 .comp textarea{border:0;background:transparent;color:var(--ink);resize:none;font:inherit;font-size:14px;min-height:22px;outline:none}
+.comp:focus-within{border-color:var(--ink3);box-shadow:0 0 0 3px color-mix(in srgb,var(--ink) 8%,transparent)}
 .compw{padding:12px 22px 16px}
 .chips{display:flex;gap:6px;flex-wrap:wrap;max-width:780px;margin:0 auto 8px;width:100%}
 .sug{height:28px;padding:0 10px;border:1px solid var(--line);border-radius:var(--r-l);background:transparent;color:var(--ink2);font-size:12px}
@@ -229,6 +230,7 @@ svg.i{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-widt
 .msec{padding:8px 9px 3px;font:500 10px var(--fmono);letter-spacing:.06em;color:var(--ink3);text-transform:uppercase}
 .minput{display:flex;align-items:center;gap:8px;padding:4px 8px 8px;border-bottom:1px solid var(--line);margin-bottom:4px;color:var(--ink3)}
 .minput input{flex:1;border:0;background:transparent;color:var(--ink);font:inherit;font-size:14px;outline:none;height:30px}
+.minput:focus-within{color:var(--ink);border-bottom-color:var(--ink3)}
 .modal{position:fixed;z-index:21;left:50%;top:12vh;transform:translateX(-50%);width:min(520px,calc(100vw - 24px));border:1px solid var(--fld);border-radius:var(--r-l);background:var(--sur);box-shadow:var(--shd);padding:18px;display:flex;flex-direction:column;gap:14px}
 .modal h3{margin:0;font-size:15px}
 .fld{display:flex;flex-direction:column;gap:6px}
@@ -723,12 +725,12 @@ const PROPS = [
     {old:'A customer starts a return from the order page or from the Returns link in the footer.', neu:'A customer starts a return from the order page, from the Returns link in the footer, or from “Start a return” in the account menu on a phone.'},
     {old:null, neu:'On screens narrower than 360px the footer link sits above the cookie banner.'}]},
   {id:'pr2', doc:'st-chk', from:'weacon', who:'marco', group:'g1', why:'Agreed in #gift-wrap-at-checkout.', blocks:[{old:null, neu:'Gift wrap is an extra at 3 euros, with an optional message of up to 200 characters.'}]},
-  {id:'pr3', doc:null, title:'Size guide', tab:'user', from:'writer', why:'New in the code: src/components/SizeGuide.tsx.', blocks:[{old:null, neu:'On apparel pages, “Size guide” opens a drawer with the size table and how to measure.'}]}
+  {id:'pr3', doc:null, p:'st', title:'Size guide', tab:'user', from:'writer', why:'New in the code: src/components/SizeGuide.tsx.', blocks:[{old:null, neu:'On apparel pages, “Size guide” opens a drawer with the size table and how to measure.'}]}
 ];
 const HIST = [['Lena Berg', '2 days ago', '+3 −1', 'Fixed the refund time'], ['The writer', '6 days ago', '+12 −0', 'Written from main at 9f2c1aa'], ['Accepted from Marco’s Codex', '9 days ago', '+2 −2', 'From the chat “Returns window”']];
 const docOf = id => DOCS.find(d => d.id === id);
 const propsOf = d => PROPS.filter(x => x.doc === d.id);
-const projProps = () => PROPS.filter(x => x.doc ? S.projs.includes(docOf(x.doc).p) : S.projs.includes('st'));
+const projProps = () => PROPS.filter(x => S.projs.includes(x.doc ? docOf(x.doc).p : x.p));
 function propBy(x) {
   if (x.from === 'chat') { const c = chat(x.chat); return `${av(x.who, 's')} Proposed by ${people[x.who].n.split(' ')[0]}’s ${c.agent} in <button class="lnk" style="font:inherit" data-a="opentask" data-v="${c.task}">“${esc(task(c.task).t)}”</button>`; }
   if (x.from === 'weacon') return `${wmark('s')} Proposed by Weacon for ${people[x.who].n.split(' ')[0]}, in <button class="lnk" style="font:inherit" data-a="opengroup" data-v="${x.group}">#${groups.find(g => g.id === x.group).n}</button>`;
@@ -746,7 +748,7 @@ function docList() {
 function docPage() {
   const d = docOf(S.doc), p = proj(d.p), pending = propsOf(d);
   if (S.docMode === 'edit') return `<div class="editor"><div class="tbar">${['B', 'I', 'S', '<>', '🔗'].concat(['H1', 'H2', '•', '1.', '❝', '{ }', '▦', '—', '🖼', '📎']).map(t => `<button class="tb" title="${t}">${t}</button>`).join('')}<span class="grow"></span><span class="sub hide-ph">Type / for blocks</span></div>
-    <div class="esurf" contenteditable="true" id="esurf"><h2>${esc(d.t)}</h2>${d.body.map(x => `<p>${esc(x)}</p>`).join('')}</div>
+    <div class="esurf" contenteditable="true" id="esurf"><h2>${esc(S.draft ? S.draftTitle : d.t)}</h2>${(S.draft || d.body).map(x => `<p>${esc(x)}</p>`).join('')}</div>
     <div class="row" style="padding:10px 0"><span class="sub grow">Saved as Markdown. The writer checks it against the code after you save.</span><button class="b ghost" data-a="docmode" data-v="read">Cancel</button><button class="b pri" data-a="docsave">Save</button></div></div>`;
   if (S.docMode === 'history') return `<div class="dochead"><button class="crumb" data-a="docmode" data-v="read">${ic('back')} ${esc(d.t)}</button><b class="grow">History</b></div>
     <div class="tbl">${HIST.map(([w, t, n, why], i) => `<div class="lrow">${nl(`<b>${w}</b> · ${t}`, why)}<span class="plus">${n}</span><button class="b sm ghost" data-a="toast" data-v="Showing what this revision changed">View</button>${i ? `<button class="b sm" data-a="toast" data-v="Restored as a new version">Restore</button>` : '<span class="chip">Current</span>'}</div>`).join('')}</div>`;
@@ -771,7 +773,7 @@ function propView() {
     ${d ? d.body.filter(p => !x.blocks.some(b => b.old === p)).map(p => `<p class="ctx">${esc(p)}</p>`).join('') : ''}</div>`;
 }
 function pDocs() {
-  if (S.doc && !S.projs.includes(docOf(S.doc).p)) S.doc = null;
+  if (S.doc && (!S.projs.includes(docOf(S.doc).p) || docOf(S.doc).tab !== S.docTab)) S.doc = null;
   if (!S.doc && S.docMode !== 'props') { const first = DOCS.find(d => S.projs.includes(d.p) && d.tab === S.docTab); S.doc = first ? first.id : null; }
   const main = S.docMode === 'props' ? propView() : S.doc ? docPage() : '<div class="empty">No pages yet.</div>';
   const one = S.projs.length === 1 && cur().repo;
@@ -782,7 +784,8 @@ function pDocs() {
 }
 function saveModal() {
   const d = docOf(S.doc), now = S.draft;
-  const gone = d.body.filter(x => !now.includes(x)), added = now.filter(x => !d.body.includes(x));
+  const retitled = S.draftTitle !== d.t;
+  const gone = (retitled ? [d.t] : []).concat(d.body.filter(x => !now.includes(x))), added = (retitled ? [S.draftTitle] : []).concat(now.filter(x => !d.body.includes(x)));
   return `<div class="modal" role="dialog"><div class="row"><h3 class="grow">Save these changes?</h3><button class="icb" data-a="close">${ic('x')}</button></div>
     <div style="display:flex;flex-direction:column;gap:6px;max-height:50vh;overflow:auto">${gone.map(x => `<div class="del">${esc(x)}</div>`).join('')}${added.map(x => `<div class="add">${esc(x)}</div>`).join('') || (gone.length ? '' : '<div class="sub">Nothing changed.</div>')}</div>
     <div class="row"><span class="grow"></span><button class="b ghost" data-a="close">Keep editing</button><button class="b pri" data-a="docsaveok">Save</button></div></div>`;
@@ -967,7 +970,7 @@ function newProjectModal() {
   return `<div class="modal" role="dialog">${head}${body}<div class="row">${n.step ? `<button class="b ghost" data-a="npstep" data-v="-1">Back</button>` : ''}<span class="grow"></span>${n.step < last ? `<button class="b pri" data-a="npstep" data-v="1"${n.step === 0 && n.repo === null ? ' disabled' : ''}>Next</button>` : `<button class="b pri" data-a="npcreate">Create ${esc(n.name || 'project')}</button>`}</div></div>`;
 }
 function makeProject(n) {
-  const id = 'p' + projects.length;
+  const id = 'p' + Date.now().toString(36);
   if (!n.name) { n.name = 'Untitled project'; n.key = 'UP'; }
   projects.push({id, k:n.key, n:n.name, repo:n.repo, c:n.c, last:'just now', br:(n.repo ? n.br : []).map(b => [b, 1, null]), docs:n.repo ? 'none' : 'manual', autoDocs:!!(n.repo && n.docs), pages:0, files:n.repo ? FILES.length : 0, behind:0, mapping:!!n.repo});
   S.projPage = id; S.projTab = 'overview'; S.pop = null; S.page = 'project'; S.gview = null; S.mapDir = ''; S.mapFile = null;
@@ -1142,11 +1145,12 @@ function send(id, text) {
   if (isChat) M[id].push(m); else (S.extra[id] = S.extra[id] || []).push(m);
   const wantsWeacon = id === 'weacon' || (groups.some(g => g.id === id) && /@weacon/i.test(text));
   if (wantsWeacon || isChat) {
+    const ctx = S.wctx;
     S.typing = id;
     setTimeout(() => {
       S.typing = null;
       if (isChat) { const c = chat(id); M[id].push({k:'a', ag:c.ag, name:c.agent, sub:c.m, t:'On it. I’ll report back here, and the task will show what changed.'}); }
-      else if (id === 'weacon' && S.wctx) { const d = docOf(S.wctx), pid = 'pr' + (PROPS.length + 10); PROPS.push({id:pid, doc:d.id, from:'weacon', who:'ada', group:'g1', why:'Asked by Ada in her Weacon chat: ' + text, blocks:[{old:d.body[d.body.length - 1], neu:d.body[d.body.length - 1] + ' ' + text.replace(/\.$/, '') + '.'}]}); S.extra[id].push({k:'w', t:`I proposed a change to “${d.t}”. It changes nothing until someone accepts it.`}); S.extra[id].push({k:'prop', id:pid}); }
+      else if (id === 'weacon' && ctx) { const d = docOf(ctx), pid = 'pr' + (PROPS.length + 10); PROPS.push({id:pid, doc:d.id, from:'weacon', who:'ada', group:'g1', why:'Asked by Ada in her Weacon chat: ' + text, blocks:[{old:d.body[d.body.length - 1], neu:d.body[d.body.length - 1] + ' ' + text.replace(/\.$/, '') + '.'}]}); S.extra[id].push({k:'w', t:`I proposed a change to “${d.t}”. It changes nothing until someone accepts it.`}); S.extra[id].push({k:'prop', id:pid}); }
       else if (/task/i.test(text)) { const n = 'ST-' + (1 + Math.max(...tasks.filter(t => t.p === 'st').map(t => +t.id.slice(3)))); tasks.push({id:n, p:'st', t:text.replace(/@weacon/i, '').slice(0, 48), s:0, o:'ada', brief:text, checks:[], doc:'Overview'}); S.extra[id].push({k:'w', t:'Made it.', task:n}); }
       else S.extra[id].push({k:'w', t:'From the Storefront docs and tasks: the release waits on ST-21’s Safari check and ST-22’s size tables. Everything else is in review or done.', refs:['ST-21', 'ST-22']});
       render();
@@ -1155,7 +1159,7 @@ function send(id, text) {
   render();
 }
 const act = {
-  set(v) { const [k, x] = v.split(':'); S[k] = x; if (k === 'view' || k === 'picker') S.pop = null; },
+  set(v) { const [k, x] = v.split(':'); S[k] = x; if (k === 'view' || k === 'picker') S.pop = null; if (x === 'desk' && S.page === 'chats') S.page = 'home'; },
   pop(v) { S.pop = S.pop === v ? null : v; if (v === 'palette') { S.palQ = ''; S.palSel = 0; } },
   close() { S.pop = null; },
   go(v) { if (v === 'chats' && S.view !== 'phone') v = 'group'; go(v); },
@@ -1167,11 +1171,16 @@ const act = {
   projgo(v) { if (v === 'map') S.projTab = 'map'; else if (v === 'docs') act.ponly(S.projPage, {dataset:{go:'docs'}}); else act.ponly(S.projPage, {dataset:{go:v}}); },
   mapdir(v) { const {root, at} = graphLayout(); S.gfrom = S.gview; S.mapDir = v; S.mapFile = null; S.gview = fitView(at.get(v) || root); },
   mapfile(v) { S.mapFile = v; },
-  docsrun(v) { const p = proj(v); if (p.docs === 'review') { p.docs = 'fresh'; p.behind = 0; S.projs = [v]; go('docs'); toast('2 proposals waiting on the docs page'); return; }
-    p.docs = 'writing'; toast('The writer is reading the branch again'); setTimeout(() => { p.docs = 'review'; render(); }, 2500); },
+  docsrun(v) { const p = proj(v); if (p.docs === 'review') { p.docs = 'fresh'; p.behind = 0; S.projs = [v]; act.docprops(); return; }
+    p.docs = 'writing'; toast('The writer is reading the branch again');
+    setTimeout(() => { p.docs = 'review'; PROPS.push({id:'pw' + Date.now(), doc:null, p:v, title:'What changed on ' + p.br[0][0], tab:'tech', from:'writer', why:p.behind + ' commits since the docs were written.', blocks:[{old:null, neu:'Written from the newest commit of ' + p.br[0][0] + '.'}]}); render(); }, 2500); },
   pcolor(v) { proj(S.projPage).c = v; toast('Saved'); },
   pbranch(v) { const b = proj(S.projPage).br[+v]; b[1] = b[1] ? 0 : 1; if (b[1] && !b[2]) setTimeout(() => { b[2] = 'f3e2a91'; render(); }, 2000); toast(b[1] ? `Mapping ${b[0]}` : `Stopped mapping ${b[0]}`); },
-  pdelete() { const p = proj(S.projPage); if ((document.getElementById('delname') || {}).value !== p.n) { toast('Type the project’s name to delete it'); return; } projects.splice(projects.indexOf(p), 1); S.projs = S.projs.filter(x => x !== p.id); if (!S.projs.length) S.projs = [projects[0].id]; go('projects'); toast(p.n + ' deleted'); },
+  pdelete() { const p = proj(S.projPage); if ((document.getElementById('delname') || {}).value !== p.n) { toast('Type the project’s name to delete it'); return; } if (projects.length === 1) { toast('A team keeps at least one project'); return; }
+    projects.splice(projects.indexOf(p), 1); const gone = x => x.p === p.id;
+    tasks.splice(0, tasks.length, ...tasks.filter(t => !gone(t))); chats.splice(0, chats.length, ...chats.filter(c => task(c.task)));
+    groups.forEach(g => { if (gone(g)) g.p = null; }); DOCS.splice(0, DOCS.length, ...DOCS.filter(d => !gone(d))); PROPS.splice(0, PROPS.length, ...PROPS.filter(x => x.doc ? docOf(x.doc) : !gone(x)));
+    S.doc = null; S.projs = S.projs.filter(x => x !== p.id); if (!S.projs.length) S.projs = projects.map(x => x.id); go('projects'); toast(p.n + ' deleted'); },
   newproj() { S.np = {step:0, repo:null, name:'', key:'', c:COLORS[4], br:['main'], docs:'1'}; S.pop = 'newproj'; },
   nprepo(v) { const n = S.np; n.repo = v; n.name = v ? titleOf(v) : ''; n.key = keyOf(n.name); n.step = 1; },
   npstep(v) { const n = S.np; const nm = document.getElementById('npname'), k = document.getElementById('npkey'); if (nm) n.name = nm.value; if (k) n.key = k.value.toUpperCase(); n.step = Math.max(0, Math.min(n.repo === '' ? 1 : 2, n.step + +v)); },
@@ -1180,21 +1189,21 @@ const act = {
   npcreate() { act.npstep('0'); makeProject(S.np); },
   opendoc(v) { const d = docOf(v); S.doc = v; S.docTab = d.tab; S.docMode = 'read'; S.docList = false; if (!S.projs.includes(d.p)) S.projs = S.projs.concat(d.p); go('docs'); },
   doclist() { S.docList = true; },
-  docmode(v) { S.docMode = v; },
+  docmode(v) { S.docMode = v; if (v !== 'edit') S.draft = null; },
   docprops() { S.docMode = 'props'; S.prop = null; S.docList = false; go('docs'); },
   openprop(v) { const x = PROPS.find(y => y.id === v); if (x && x.doc && !S.projs.includes(docOf(x.doc).p)) S.projs = S.projs.concat(docOf(x.doc).p); S.docMode = 'props'; S.prop = v; S.docList = false; go('docs'); },
   propblock(v) { const [i, st] = v.split(':'); const x = PROPS.find(y => y.id === S.prop) || projProps()[0]; x.blocks[+i].st = st; if (x.blocks.every(b => b.st)) act.propdone(x); },
   propall(v) { const x = PROPS.find(y => y.id === S.prop) || projProps()[0]; x.blocks.forEach(b => b.st = b.st || (v === 'yes' ? 'ok' : 'no')); act.propdone(x); },
   propdone(x) {
     let d = x.doc && docOf(x.doc);
-    if (!d && x.blocks.some(b => b.st === 'ok')) { d = {id:'new' + DOCS.length, p:'st', tab:x.tab, t:x.title, files:['src/components/SizeGuide.tsx'], by:'the writer, just now', body:[]}; DOCS.push(d); }
+    if (!d && x.blocks.some(b => b.st === 'ok')) { d = {id:'new' + DOCS.length, p:x.p, tab:x.tab, t:x.title, files:['src/components/SizeGuide.tsx'], by:'the writer, just now', body:[]}; DOCS.push(d); }
     if (d) x.blocks.filter(b => b.st === 'ok').forEach(b => { const at = b.old ? d.body.indexOf(b.old) : -1; if (at >= 0) d.body[at] = b.neu; else d.body.push(b.neu); d.by = 'you, just now'; });
     PROPS.splice(PROPS.indexOf(x), 1); toast(x.blocks.some(b => b.st === 'ok') ? 'Accepted. The page has a new version' : 'Rejected');
     S.prop = null; if (!projProps().length && d) { S.docMode = 'read'; S.doc = d.id; S.docTab = d.tab; }
   },
-  docnew(v) { const pid = v || S.projs[0], d = {id:'new' + DOCS.length, p:pid, tab:S.docTab, t:'Untitled page', files:[], by:'you, just now', body:['']}; DOCS.push(d); S.doc = d.id; S.docMode = 'edit'; if (!S.projs.includes(pid)) S.projs = S.projs.concat(pid); go('docs'); },
+  docnew(v) { const pid = v || S.projs[0], d = {id:'new' + DOCS.length, p:pid, tab:S.docTab, t:'Untitled page', files:[], by:'you, just now', body:['']}; DOCS.push(d); S.doc = d.id; S.docMode = 'edit'; S.docList = false; if (!S.projs.includes(pid)) S.projs = S.projs.concat(pid); go('docs'); },
   docsave() { const el = document.getElementById('esurf'); const parts = [...el.children].map(x => x.innerText.trim()); const d = docOf(S.doc); S.draftTitle = parts[0] || d.t; S.draft = parts.slice(1).filter(Boolean); S.pop = 'save'; },
-  docsaveok() { const d = docOf(S.doc); d.t = S.draftTitle; d.body = S.draft; d.by = 'you, just now'; S.pop = null; S.docMode = 'read'; S.checking = d.id; toast('Saved as a new version');
+  docsaveok() { const d = docOf(S.doc); d.t = S.draftTitle; d.body = S.draft; S.draft = null; d.by = 'you, just now'; S.pop = null; S.docMode = 'read'; S.checking = d.id; toast('Saved as a new version');
     setTimeout(() => { S.checking = null; if (d.id === 'st-ret') d.note = 1; render(); }, 2200); },
   noteok() { const d = docOf(S.doc); d.body = d.body.map(x => x.replace('30 days', '14 days')); d.note = 0; toast('Changed to 14 days'); },
   notex() { docOf(S.doc).note = 0; },
@@ -1249,7 +1258,8 @@ document.addEventListener('keydown', e => {
 document.addEventListener('input', e => {
   if (e.target.id === 'palq') { S.palQ = e.target.value; S.palSel = 0; document.getElementById('pallist').innerHTML = palItems().html; }
   if (e.target.dataset.filter === 'repo') { const q = e.target.value.toLowerCase(); document.querySelectorAll('#repolist .lrow').forEach(b => { b.style.display = b.textContent.toLowerCase().includes(q) ? '' : 'none'; }); }
-  if (e.target.dataset.save) { const p = proj(S.projPage), k = e.target.dataset.save; p[k] = k === 'k' ? e.target.value.toUpperCase() : e.target.value; clearTimeout(saveTimer); saveTimer = setTimeout(() => { toast('Saved'); render(); }, 700); }
+  if (e.target.dataset.save) { const p = proj(S.projPage), k = e.target.dataset.save; const value = e.target.value.replace(/[<>&"]/g, '');
+    if (k === 'k') { const key = value.toUpperCase(), old = p.k; tasks.filter(t => t.p === p.id).forEach(t => { const id = key + t.id.slice(old.length); chats.forEach(c => { if (c.task === t.id) c.task = id; }); t.id = id; }); p.k = key; } else p[k] = value; clearTimeout(saveTimer); saveTimer = setTimeout(() => { toast('Saved'); render(); }, 700); }
   if (e.target.dataset.filter === 'proj') { const q = e.target.value.toLowerCase(); document.querySelectorAll('#projlist .mrow').forEach(b => { b.style.display = b.textContent.toLowerCase().includes(q) ? '' : 'none'; }); }
 });
 addEventListener('resize', () => { if (innerWidth < 720 && S.view !== 'phone') { S.view = 'phone'; render(); } });
