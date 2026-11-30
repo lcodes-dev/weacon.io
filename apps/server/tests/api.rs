@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
+use std::future::Future;
 use std::hash::{DefaultHasher, Hash, Hasher};
+use std::pin::Pin;
 use std::sync::{Arc, Mutex};
 
 use axum::body::{Body, to_bytes};
@@ -16,6 +18,7 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async, tungstenite};
 use tower::ServiceExt;
 use weacon_server::AppState;
+use weacon_server::agents;
 use weacon_server::jobs::Job;
 use weacon_server::projects::maps::MapBranches;
 use weacon_server::router;
@@ -40,7 +43,22 @@ async fn server() -> AppState {
         embed: by_words,
         server_key: weacon_server::settings::secrets::ServerKey::random(),
         retry_wait: std::time::Duration::ZERO,
+        client_documents,
     }
+}
+
+const AGENT_CLIENT: &str = "https://agent.test/client.json";
+
+fn client_documents(address: String) -> Pin<Box<dyn Future<Output = Result<String, String>> + Send>> {
+    if address != AGENT_CLIENT {
+        return agents::fetch_document(address);
+    }
+    let document = json!({
+        "client_id": AGENT_CLIENT,
+        "client_name": "Test Agent",
+        "redirect_uris": ["http://127.0.0.1/callback", "https://agent.test/done"],
+    });
+    Box::pin(async move { Ok(document.to_string()) })
 }
 
 async fn map_branches(state: &AppState) {
@@ -2616,7 +2634,7 @@ async fn a_chat_s_agent_reads_and_writes_its_project_s_tasks_while_its_turn_runs
         .map(|tool| tool["name"].as_str().unwrap())
         .collect();
     assert_eq!(names, ["tasks", "task", "new_task", "change_task", "doc", "propose_doc", "search_docs"]);
-    let (_, answer) = tool(&state, token, ask(3, "server/discover", Value::Null)).await;
+    let (_, answer) = tool(&state, token, ask(3, "prompts/list", Value::Null)).await;
     assert_eq!((&answer["id"], &answer["error"]["code"]), (&json!(3), &json!(-32601)));
 
     let call = async |name: &str, given: Value| {
@@ -3382,4 +3400,336 @@ async fn a_browser_is_told_what_changed_and_only_what_its_person_may_read() {
 
     drop(laptop);
     assert_eq!(told(&mut adas).await, "machines");
+}
+
+async fn form(state: &AppState, path: &str, fields: &[(&str, &str)]) -> (StatusCode, Value) {
+    let body: Vec<String> = fields
+        .iter()
+        .map(|(name, value)| format!("{name}={}", value.replace('/', "%2F").replace(':', "%3A")))
+        .collect();
+    let request = Request::post(path)
+        .header(CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(body.join("&")))
+        .unwrap();
+    let response = router(state.clone()).oneshot(request).await.unwrap();
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX).await.unwrap();
+    (status, serde_json::from_slice(&body).unwrap_or(Value::Null))
+}
+
+const VERIFIER: &str = "a-verifier-long-enough-to-be-a-good-one-43chars";
+const CHALLENGE: &str = "LAZ_OfVRKRiupISQGSPOAppxQ28I_bS8H_p2ir5cE3Q";
+
+fn authorize(client_id: &str, redirect: &str) -> String {
+    let encode = |value: &str| value.replace(':', "%3A").replace('/', "%2F");
+    format!(
+        "/api/oauth/authorize?response_type=code&client_id={}&redirect_uri={}&code_challenge={CHALLENGE}&code_challenge_method=S256&state=xyz&resource={}",
+        encode(client_id),
+        encode(redirect),
+        encode("http://weacon.test/api/tools"),
+    )
+}
+
+async fn allowed(client: &mut Client, client_id: &str, redirect: &str) -> String {
+    let team = client.team_id.clone();
+    let (status, answer) =
+        client.post(&authorize(client_id, redirect), json!({"team_id": team, "allow": true})).await;
+    assert_eq!(status, StatusCode::OK, "{answer}");
+    let redirect = answer["redirect"].as_str().unwrap();
+    let query = redirect.split_once('?').unwrap().1;
+    let code = query.split('&').find_map(|pair| pair.strip_prefix("code="));
+    code.unwrap().to_owned()
+}
+
+async fn agent_token(client: &mut Client) -> String {
+    let code = allowed(client, AGENT_CLIENT, "http://127.0.0.1:5555/callback").await;
+    let (_, tokens) = form(
+        &client.state,
+        "/api/oauth/token",
+        &[
+            ("grant_type", "authorization_code"),
+            ("code", &code),
+            ("client_id", AGENT_CLIENT),
+            ("redirect_uri", "http://127.0.0.1:5555/callback"),
+            ("code_verifier", VERIFIER),
+        ],
+    )
+    .await;
+    tokens["access_token"].as_str().unwrap().to_owned()
+}
+
+fn names(tools: &Value) -> Vec<&str> {
+    let tools = tools["result"]["tools"].as_array().unwrap().iter();
+    tools.map(|tool| tool["name"].as_str().unwrap()).collect()
+}
+
+#[tokio::test]
+async fn an_outside_agent_signs_in_with_its_client_document() {
+    let state = server().await;
+    let mut ada = Client::new(&state);
+    ada.sign_in("ada@example.com", Some("Ada")).await;
+    let list = json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"});
+
+    let (status, _) = tool(&state, "nothing", list.clone()).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let request =
+        Request::post("/api/tools").header(CONTENT_TYPE, "application/json").body(Body::from("{}")).unwrap();
+    let response = router(state.clone()).oneshot(request).await.unwrap();
+    assert_eq!(
+        response.headers()["www-authenticate"],
+        r#"Bearer resource_metadata="http://weacon.test/.well-known/oauth-protected-resource/api/tools""#
+    );
+    let (_, resource) = Client::new(&state).get("/.well-known/oauth-protected-resource/api/tools").await;
+    assert_eq!(resource["resource"], "http://weacon.test/api/tools");
+    assert_eq!(resource["authorization_servers"], json!(["http://weacon.test"]));
+    let (_, server) = Client::new(&state).get("/.well-known/oauth-authorization-server").await;
+    assert_eq!(server["authorization_endpoint"], "http://weacon.test/oauth/authorize");
+    assert_eq!(server["client_id_metadata_document_supported"], true);
+    assert_eq!(server["code_challenge_methods_supported"], json!(["S256"]));
+
+    let asking = authorize(AGENT_CLIENT, "http://127.0.0.1:5555/callback");
+    assert_eq!(Client::new(&state).get(&asking).await.0, StatusCode::UNAUTHORIZED);
+    let (_, asked) = ada.get(&asking).await;
+    assert_eq!(asked["client"], "Test Agent");
+    assert_eq!(asked["teams"][0]["id"], json!(ada.team_id));
+    for elsewhere in ["https://elsewhere.test/done", "http://agent.test/done"] {
+        let (status, _) = ada.get(&authorize(AGENT_CLIENT, elsewhere)).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    }
+    let team = ada.team_id.clone();
+    let (_, denied) = ada.post(&asking, json!({"team_id": team, "allow": false})).await;
+    assert_eq!(
+        denied["redirect"],
+        "http://127.0.0.1:5555/callback?error=access_denied&state=xyz&iss=http%3A%2F%2Fweacon.test"
+    );
+
+    let trade = |code: &str, verifier: &str| {
+        vec![
+            ("grant_type", "authorization_code"),
+            ("code", code),
+            ("client_id", AGENT_CLIENT),
+            ("redirect_uri", "http://127.0.0.1:5555/callback"),
+            ("code_verifier", verifier),
+        ]
+        .into_iter()
+        .map(|(name, value)| (name, value.to_owned()))
+        .collect::<Vec<_>>()
+    };
+    let traded = async |fields: Vec<(&str, String)>| {
+        let fields: Vec<(&str, &str)> = fields.iter().map(|(name, value)| (*name, value.as_str())).collect();
+        form(&state, "/api/oauth/token", &fields).await
+    };
+    let code = allowed(&mut ada, AGENT_CLIENT, "http://127.0.0.1:5555/callback").await;
+    let (status, refused) = traded(trade(&code, "the-wrong-verifier")).await;
+    assert_eq!((status, refused), (StatusCode::BAD_REQUEST, json!({"error": "invalid_grant"})));
+    let (status, _) = traded(trade(&code, VERIFIER)).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    let code = allowed(&mut ada, AGENT_CLIENT, "http://127.0.0.1:5555/callback").await;
+    let (status, tokens) = traded(trade(&code, VERIFIER)).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!((&tokens["token_type"], &tokens["expires_in"]), (&json!("Bearer"), &json!(3600)));
+    let access = tokens["access_token"].as_str().unwrap();
+    let (status, tools) = tool(&state, access, list.clone()).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(names(&tools).contains(&"start_work"));
+    let (_, connected) = ada.get("/api/agents").await;
+    assert_eq!(connected[0]["name"], "Test Agent");
+
+    let refresh = tokens["refresh_token"].as_str().unwrap();
+    let refreshing =
+        [("grant_type", "refresh_token"), ("refresh_token", refresh), ("client_id", AGENT_CLIENT)];
+    let (status, renewed) = form(&state, "/api/oauth/token", &refreshing).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(form(&state, "/api/oauth/token", &refreshing).await.0, StatusCode::BAD_REQUEST);
+    assert_eq!(tool(&state, access, list.clone()).await.0, StatusCode::UNAUTHORIZED);
+    let access = renewed["access_token"].as_str().unwrap();
+    assert_eq!(tool(&state, access, list.clone()).await.0, StatusCode::OK);
+
+    let (status, _) = form(&state, "/api/oauth/revoke", &[("token", access)]).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(tool(&state, access, list).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(ada.get("/api/agents").await.1, json!([]));
+}
+
+#[tokio::test]
+async fn a_client_document_is_fetched_from_a_public_https_address_only() {
+    let state = server().await;
+    let mut ada = Client::new(&state);
+    ada.sign_in("ada@example.com", Some("Ada")).await;
+    for client in [
+        "http://agent.test/client.json",
+        "https://127.0.0.1/client.json",
+        "https://localhost/client.json",
+        "https://10.1.2.3/client.json",
+        "https://192.168.1.1/client.json",
+        "https://100.64.0.1/client.json",
+        "https://169.254.169.254/latest",
+        "https://[::1]/client.json",
+        "https://[fd00::1]/client.json",
+        "https://[::ffff:127.0.0.1]/client.json",
+    ] {
+        let (status, refused) = ada.get(&authorize(client, "http://127.0.0.1/callback")).await;
+        assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{client}");
+        assert!(refused["error"].as_str().unwrap().contains("can't be read"), "{client}: {refused}");
+    }
+    assert!(agents::public("140.82.112.3".parse().unwrap()));
+    assert!(agents::public("2606:4700::1111".parse().unwrap()));
+    assert!(!agents::public("198.18.0.1".parse().unwrap()));
+    assert!(!agents::public("2001:db8::1".parse().unwrap()));
+}
+
+#[tokio::test]
+async fn an_agent_with_no_client_document_registers_itself() {
+    let state = server().await;
+    let mut ada = Client::new(&state);
+    ada.sign_in("ada@example.com", Some("Ada")).await;
+    let (status, _) = ada
+        .post(
+            "/api/oauth/register",
+            json!({"client_name": "Old Agent", "redirect_uris": ["http://evil.test/cb"]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+    let (status, registered) = ada
+        .post(
+            "/api/oauth/register",
+            json!({"client_name": "Old Agent", "redirect_uris": ["http://localhost:3000/cb"]}),
+        )
+        .await;
+    assert_eq!(status, StatusCode::CREATED);
+    let client = registered["client_id"].as_str().unwrap();
+    let (_, asked) = ada.get(&authorize(client, "http://localhost:4321/cb")).await;
+    assert_eq!(asked["client"], "Old Agent");
+    let (status, _) = ada.get(&authorize("not-registered", "http://localhost:4321/cb")).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn an_outside_agent_works_on_tasks_and_shows_on_them() {
+    let (state, mut ada, _) = mapped_project(&[("src/price.ts", PRICE_TS)]).await;
+    let mut marco = Client::new(&state);
+    let invite = ada.invite("marco@example.com").await;
+    marco.sign_in("marco@example.com", Some("Marco")).await;
+    marco.post(&format!("/api/invites/{invite}/accept"), Value::Null).await;
+    let mut eve = Client::new(&state);
+    eve.sign_in("eve@example.com", Some("Eve")).await;
+    eve.post(&eve.team("/projects"), json!({"name": "Eve's", "key": "EV"})).await;
+    let tasks = ada.project("/tasks");
+    let checks = json!([{"text": "A link in the footer", "done": false}]);
+    ada.post(&tasks, json!({"title": "Returns link", "checks": checks})).await;
+    let token = agent_token(&mut ada).await;
+    marco.team_id = ada.team_id.clone();
+    let theirs = agent_token(&mut marco).await;
+
+    let ask = |id: u64, method: &str, params: Value| json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params});
+    let (_, hello) =
+        tool(&state, &token, ask(1, "initialize", json!({"protocolVersion": "2025-11-25"}))).await;
+    assert!(hello["result"]["instructions"].as_str().unwrap().contains("start_work"));
+    let (_, discovered) = tool(&state, &token, ask(2, "server/discover", json!({}))).await;
+    assert_eq!(discovered["result"]["resultType"], "complete");
+    assert!(discovered["result"]["instructions"].as_str().unwrap().contains("finish_work"));
+    let (_, tools) = tool(&state, &token, ask(3, "tools/list", json!({}))).await;
+    assert_eq!(
+        names(&tools),
+        [
+            "tasks",
+            "task",
+            "new_task",
+            "change_task",
+            "doc",
+            "propose_doc",
+            "search_docs",
+            "projects",
+            "start_work",
+            "report",
+            "finish_work"
+        ]
+    );
+
+    let call = async |token: &str, name: &str, given: Value| {
+        let (_, answer) =
+            tool(&state, token, ask(4, "tools/call", json!({"name": name, "arguments": given}))).await;
+        let text = answer["result"]["content"][0]["text"].as_str().unwrap().to_owned();
+        (answer["result"]["isError"] == true, text)
+    };
+
+    let (_, projects) = call(&token, "projects", json!({})).await;
+    assert_eq!(projects, "SF · Storefront · northwind/storefront");
+    let (failed, _) = call(&token, "tasks", json!({})).await;
+    assert!(failed);
+    let (failed, _) = call(&token, "tasks", json!({"project": "EV"})).await;
+    assert!(failed);
+    let (_, listed) = call(&token, "tasks", json!({"project": "sf"})).await;
+    assert_eq!(listed, "SF-1 · todo · Returns link · nobody");
+    let (_, made) = call(&token, "new_task", json!({"project": "SF", "title": "Sizes chart"})).await;
+    assert_eq!(made, "Made SF-2.");
+    let (_, task) = call(&token, "task", json!({"name": "SF-1"})).await;
+    assert!(task.starts_with("SF-1 Returns link"));
+    let done = json!([{"text": "A link in the footer", "done": true}]);
+    let (_, ticked) = call(&token, "change_task", json!({"name": "SF-1", "checks": done})).await;
+    assert_eq!(ticked, "Changed SF-1.");
+
+    let (failed, _) = call(&token, "start_work", json!({"name": "SF-1"})).await;
+    assert!(failed);
+    let (_, first) = call(&token, "start_work", json!({"name": "SF-1", "branch": "returns"})).await;
+    assert!(first.starts_with("Started SF-1/1."), "{first}");
+    let (_, second) = call(&token, "start_work", json!({"name": "SF-1", "branch": "returns-2"})).await;
+    assert!(second.starts_with("Started SF-1/2."));
+    let (_, reported) = call(&token, "report", json!({"work": "SF-1/1", "text": "Adding the link"})).await;
+    assert_eq!(reported, "Reported.");
+    let (failed, why) = call(&theirs, "report", json!({"work": "SF-1/1", "text": "Mine now"})).await;
+    assert!(failed && why.contains("someone else's"), "{why}");
+    let (failed, _) = call(&token, "report", json!({"work": "SF-9/1", "text": "Nothing"})).await;
+    assert!(failed);
+    let finish = json!({"work": "SF-1/1", "outcome": "The link is in", "pull_request": "https://github.com/acme/storefront/pull/7"});
+    let (_, finished) = call(&token, "finish_work", finish).await;
+    assert_eq!(finished, "Finished.");
+
+    let (_, chats) = marco.get(&marco.team("/chats")).await;
+    let shown: Vec<Value> = chats
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|chat| {
+            json!([
+                chat["agent"],
+                chat["outside"],
+                chat["running"],
+                chat["branch"],
+                chat["task"],
+                chat["outcome"],
+                chat["pull_number"],
+                chat["user"]
+            ])
+        })
+        .collect();
+    assert_eq!(
+        shown,
+        [
+            json!(["Test Agent", true, true, "returns-2", "SF-1 Returns link", null, null, "Ada"]),
+            json!(["Test Agent", true, false, "returns", "SF-1 Returns link", "The link is in", 7, "Ada"]),
+        ]
+    );
+    let first_chat = chats[1]["id"].as_str().unwrap();
+    let (_, opened) = ada.get(&ada.team(&format!("/chats/{first_chat}"))).await;
+    let kinds: Vec<&Value> =
+        opened["events"].as_array().unwrap().iter().map(|event| &event["kind"]).collect();
+    assert_eq!(kinds, ["started", "said", "finished"]);
+    let (status, _) =
+        ada.post(&ada.team(&format!("/chats/{first_chat}/messages")), json!({"text": "Go on"})).await;
+    assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    sqlx::query!("UPDATE chats SET reported_at = reported_at - 3 * 60 * 60")
+        .execute(&state.pool)
+        .await
+        .unwrap();
+    assert_eq!(ada.get(&ada.team("/chats")).await.1[0]["running"], false);
+    call(&token, "report", json!({"work": "SF-1/2", "text": "Back at it"})).await;
+    assert_eq!(ada.get(&ada.team("/chats")).await.1[0]["running"], true);
+
+    let (_, connected) = ada.get("/api/agents").await;
+    let grant = connected[0]["id"].as_str().unwrap();
+    assert_eq!(ada.delete(&format!("/api/agents/{grant}")).await, StatusCode::NO_CONTENT);
+    assert_eq!(tool(&state, &token, ask(5, "tools/list", json!({}))).await.0, StatusCode::UNAUTHORIZED);
+    assert_eq!(tool(&state, &theirs, ask(5, "tools/list", json!({}))).await.0, StatusCode::OK);
 }

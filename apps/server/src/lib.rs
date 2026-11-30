@@ -1,4 +1,5 @@
 pub mod accounts;
+pub mod agents;
 pub mod anthropic;
 pub mod auth;
 pub mod chats;
@@ -35,6 +36,7 @@ pub struct AppState {
     pub embed: docs::search::Embed,
     pub server_key: settings::secrets::ServerKey,
     pub retry_wait: std::time::Duration,
+    pub client_documents: agents::FetchDocument,
 }
 
 fn now() -> i64 {

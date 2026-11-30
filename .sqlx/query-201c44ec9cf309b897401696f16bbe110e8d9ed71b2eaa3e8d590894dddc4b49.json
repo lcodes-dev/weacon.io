@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE agent_grants SET access_hash = ?, access_expires_at = ?, refresh_hash = ?\n         WHERE refresh_hash = ? AND client_id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 5
+    },
+    "nullable": []
+  },
+  "hash": "201c44ec9cf309b897401696f16bbe110e8d9ed71b2eaa3e8d590894dddc4b49"
+}

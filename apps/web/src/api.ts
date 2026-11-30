@@ -34,9 +34,17 @@ export const agents = {
   codex: { name: "Codex", installer: "curl -fsSL https://chatgpt.com/codex/install.sh | sh" },
 }
 
-export function who(person: string | null, agent: keyof typeof agents | "weacon" | null) {
+export function who(person: string | null, agent: string | null) {
   if (agent === "weacon") return "Weacon"
-  return (person ?? "Someone who left") + (agent ? `'s ${agents[agent].name}` : "")
+  return (person ?? "Someone who left") + (agent ? `'s ${agentName(agent)}` : "")
+}
+
+export function agentName(agent: string) {
+  return agent in agents ? agents[agent as Agent].name : agent
+}
+
+export function chatAgent(chat: Chat) {
+  return chat.outside ? `${chat.agent}, outside Weacon` : agentName(chat.agent)
 }
 
 export type Machine = {
@@ -51,7 +59,7 @@ export type Machine = {
 export type Chat = {
   id: string
   title: string
-  agent: Agent
+  agent: string
   branch: string
   running: boolean
   project_id: string
@@ -65,7 +73,12 @@ export type Chat = {
   task_id: string | null
   task: string | null
   group_id: string | null
+  outside: boolean
+  outcome: string | null
+  reported_at: number | null
 }
+
+export type ConnectedAgent = { id: string; name: string; team: string; used_at: number | null; created_at: number }
 
 export type Group = {
   id: string
@@ -124,6 +137,8 @@ export type ChatEvent = { id: string } & (
   | { kind: "allowed"; host: string }
   | { kind: "task"; task_id: string; name: string; made: boolean }
   | { kind: "proposal"; title: string; new: boolean }
+  | { kind: "started"; branch: string }
+  | { kind: "finished"; outcome: string; pull_url: string | null }
 )
 
 export type OpenChat = Chat & { mine: boolean; connected: boolean; events: ChatEvent[] }

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "UPDATE chats SET running = 0, reported_at = unixepoch(), outcome = ?,\n                pull_number = COALESCE(?, pull_number), pull_url = COALESCE(?, pull_url)\n         WHERE id = ?",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 4
+    },
+    "nullable": []
+  },
+  "hash": "ecfb27568bb64038014a62de5463a59651acdb87a85f7ef295c773dac81ffa29"
+}

@@ -1,0 +1,12 @@
+{
+  "db_name": "SQLite",
+  "query": "INSERT INTO agent_grants (id, user_id, team_id, client_id, client_name, code_hash,\n                                   code_expires_at, code_challenge, redirect_uri, created_at)\n         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, unixepoch())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Right": 9
+    },
+    "nullable": []
+  },
+  "hash": "eed08fb41c76e474034870eeba28206d38243ff79f8389b1021c018307019cc4"
+}

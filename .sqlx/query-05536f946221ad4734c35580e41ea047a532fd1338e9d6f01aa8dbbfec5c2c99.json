@@ -1,0 +1,74 @@
+{
+  "db_name": "SQLite",
+  "query": "SELECT g.id, g.client_name AS name, t.name AS team, g.used_at, g.created_at\n           FROM agent_grants g JOIN teams t ON t.id = g.team_id\n           JOIN team_members m ON m.team_id = g.team_id AND m.user_id = g.user_id\n           WHERE g.user_id = ? AND g.refresh_hash IS NOT NULL\n           ORDER BY g.created_at DESC",
+  "describe": {
+    "columns": [
+      {
+        "name": "id",
+        "ordinal": 0,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agent_grants",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "name": "name",
+        "ordinal": 1,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "agent_grants",
+            "name": "client_name"
+          }
+        }
+      },
+      {
+        "name": "team",
+        "ordinal": 2,
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "teams",
+            "name": "name"
+          }
+        }
+      },
+      {
+        "name": "used_at",
+        "ordinal": 3,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "agent_grants",
+            "name": "used_at"
+          }
+        }
+      },
+      {
+        "name": "created_at",
+        "ordinal": 4,
+        "type_info": "Integer",
+        "origin": {
+          "Table": {
+            "table": "agent_grants",
+            "name": "created_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Right": 1
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "05536f946221ad4734c35580e41ea047a532fd1338e9d6f01aa8dbbfec5c2c99"
+}

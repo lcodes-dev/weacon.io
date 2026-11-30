@@ -198,7 +198,8 @@ impl AnswerAsWeacon {
             let (name, does, takes) = (&tool["name"], &tool["description"], &tool["inputSchema"]);
             json!({"name": name, "description": does, "input_schema": takes})
         };
-        let tools: Vec<Value> = chats::tools::list().as_array().into_iter().flatten().map(tool).collect();
+        let tools: Vec<Value> =
+            chats::tools::list(false).as_array().into_iter().flatten().map(tool).collect();
         let mut messages = vec![json!({"role": "user", "content": self.asked})];
         for _ in 0..ROUNDS {
             let body = json!({

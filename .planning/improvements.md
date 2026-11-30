@@ -20,6 +20,8 @@ Things noticed while working that could be better and that nobody has asked for.
 - **Nothing limits docs runs across projects.** Each project runs one at a time, but ten projects can run ten programs at once. *(noted in plan 08)*
 - **A link in docs is checked against the branch's map of today,** not of the commit the docs were written from, so after the branch moves a link can point past the end of a file. *(noted in plan 08)*
 - **Nothing lists a person's sessions or signs them out elsewhere.** A session in use never ends, so a lost or shared computer stays signed in until someone signs out on it. *(noted in plan 13)*
+- **An outside agent learns about its task only when it calls Weacon.** A plugin for Claude Code and Codex with a hook at the start of a session could tell it the task of the branch it is on, as the spec's research suggested. *(seen writing plan 43)*
+- **Weacon's ways of working a task could also come as a skill,** a `SKILL.md` that Claude Code, Codex and Cursor all load, for an agent that doesn't show a server's instructions to its model. *(seen writing plan 43)*
 
 ## Web app
 

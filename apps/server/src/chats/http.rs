@@ -6,13 +6,14 @@ use core_link::{Agent, ToCore};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use super::db::{Chat, NewChat};
+use super::db::{Caller, Chat, NewChat};
 use super::{db, tools};
 use crate::accounts::db::User;
+use crate::agents::db::Grant;
 use crate::auth::bearer;
 use crate::error::{ApiError, Result};
 use crate::live::Topic;
-use crate::{AppState, live, machines, projects, tasks};
+use crate::{AppState, agents, live, machines, projects, tasks};
 
 pub async fn list_chats(
     State(state): State<AppState>,
@@ -141,7 +142,7 @@ pub async fn delete_chat(
     Path((team_id, chat_id)): Path<(String, String)>,
 ) -> Result<StatusCode> {
     let chat = own(&state, &user, &team_id, &chat_id).await?;
-    if chat.running {
+    if chat.running && !chat.outside {
         return Err(busy());
     }
     if chat.machine_id.is_some() {
@@ -267,6 +268,9 @@ async fn own(state: &AppState, user: &User, team_id: &str, chat_id: &str) -> Res
 }
 
 fn machine(chat: &Chat) -> Result<&str> {
+    if chat.outside {
+        return Err(ApiError::invalid(format!("{} works outside Weacon, where it was started", chat.agent)));
+    }
     let gone = || ApiError::invalid("This chat's machine was removed, and its folder with it");
     chat.machine_id.as_deref().ok_or_else(gone)
 }
@@ -294,39 +298,62 @@ fn pushed_to(chat: &Chat) -> String {
     format!("weacon/{}-{end}", title.trim_end_matches('-'))
 }
 
+enum Calling {
+    Chat(Caller),
+    Outside(Grant),
+}
+
+const SUPPORTED_VERSIONS: [&str; 3] = ["2026-07-28", "2025-11-25", "2025-06-18"];
+
 pub async fn call_tool(
     State(state): State<AppState>,
     headers: HeaderMap,
     Json(request): Json<Value>,
 ) -> Response {
-    let caller = match bearer(&headers) {
-        Some(token) => db::caller(&state.pool, token).await.ok().flatten(),
-        None => None,
-    };
-    let Some(caller) = caller else {
-        return StatusCode::UNAUTHORIZED.into_response();
+    let token = bearer(&headers).unwrap_or_default();
+    let calling = match db::caller(&state.pool, token).await.ok().flatten() {
+        Some(caller) => Calling::Chat(caller),
+        None => match agents::grant(&state, token).await {
+            Some(grant) => Calling::Outside(grant),
+            None => return agents::sign_in_first(&state),
+        },
     };
     let (id, params) = (&request["id"], &request["params"]);
     if id.is_null() {
         return StatusCode::ACCEPTED.into_response();
     }
-    let mut answer = match request["method"].as_str() {
-        Some("initialize") => json!({"result": {
+    let outside = matches!(calling, Calling::Outside(_));
+    let instructions = outside.then_some(tools::INSTRUCTIONS);
+    let server = json!({"name": "weacon", "version": env!("CARGO_PKG_VERSION")});
+    let mut result = match request["method"].as_str() {
+        Some("initialize") => json!({
             "protocolVersion": params["protocolVersion"],
             "capabilities": {"tools": {}},
-            "serverInfo": {"name": "weacon", "version": env!("CARGO_PKG_VERSION")},
-        }}),
-        Some("tools/list") => json!({"result": {"tools": tools::list()}}),
+            "serverInfo": server,
+            "instructions": instructions,
+        }),
+        Some("server/discover") => json!({
+            "supportedVersions": SUPPORTED_VERSIONS,
+            "capabilities": {"tools": {}},
+            "instructions": instructions,
+        }),
+        Some("tools/list") => json!({"tools": tools::list(outside)}),
         Some("tools/call") => {
-            let name = params["name"].as_str().unwrap_or_default();
-            let done = tools::call(&state, &caller, name, &params["arguments"]).await;
+            let (name, given) = (params["name"].as_str().unwrap_or_default(), &params["arguments"]);
+            let done = match &calling {
+                Calling::Chat(caller) => tools::call(&state, caller, name, given).await,
+                Calling::Outside(grant) => tools::call_outside(&state, grant, name, given).await,
+            };
             let failed = done.is_err();
             let text = done.unwrap_or_else(|error| error.message);
-            json!({"result": {"content": [{"type": "text", "text": text}], "isError": failed}})
+            json!({"content": [{"type": "text", "text": text}], "isError": failed})
         }
-        _ => json!({"error": {"code": -32601, "message": "Method not found"}}),
+        _ => {
+            let error = json!({"code": -32601, "message": "Method not found"});
+            return Json(json!({"jsonrpc": "2.0", "id": id, "error": error})).into_response();
+        }
     };
-    answer["jsonrpc"] = "2.0".into();
-    answer["id"] = id.clone();
-    Json(answer).into_response()
+    result["resultType"] = "complete".into();
+    result["_meta"] = json!({"io.modelcontextprotocol/serverInfo": server});
+    Json(json!({"jsonrpc": "2.0", "id": id, "result": result})).into_response()
 }

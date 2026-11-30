@@ -120,6 +120,20 @@ function Event({ event, user, project, diff }: { event: ChatEvent; user: string;
       )
     case "done":
       return <Changed files={event.changed} diff={diff} />
+    case "started":
+      return <p className="lbl normal-case">Started work on the branch {event.branch}</p>
+    case "finished":
+      return (
+        <div className="flex flex-col gap-1 rounded-lg border border-line p-3">
+          <span className="lbl">Finished</span>
+          <p>{event.outcome}</p>
+          {event.pull_url && (
+            <a className="underline" href={event.pull_url} target="_blank" rel="noreferrer">
+              {event.pull_url}
+            </a>
+          )}
+        </div>
+      )
   }
 }
 

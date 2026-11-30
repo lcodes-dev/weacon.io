@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use tracing::info;
 use tracing_subscriber::EnvFilter;
 use weacon_server::settings::secrets;
-use weacon_server::{AppState, db, jobs, projects, router, settings};
+use weacon_server::{AppState, agents, db, jobs, projects, router, settings};
 
 type Error = Box<dyn std::error::Error + Send + Sync>;
 
@@ -37,6 +37,7 @@ async fn main() -> Result<(), Error> {
         embed: doc_search::embed,
         server_key,
         retry_wait: std::time::Duration::from_secs(1),
+        client_documents: agents::fetch_document,
     };
     jobs::resume(&state).await?;
     tokio::spawn(jobs::schedule(state.clone()));

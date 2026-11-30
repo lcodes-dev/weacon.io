@@ -3,6 +3,7 @@ use sqlx::SqlitePool;
 use sqlx::types::Json;
 
 use crate::db::new_id;
+use crate::tasks::db::Task;
 use crate::{groups, projects};
 
 #[derive(Serialize)]
@@ -24,7 +25,12 @@ pub struct Chat {
     pub task_id: Option<String>,
     pub task: Option<String>,
     pub group_id: Option<String>,
+    pub outside: bool,
+    pub outcome: Option<String>,
+    pub reported_at: Option<i64>,
 }
+
+pub const OUTSIDE_WORK_STOPS_AFTER: i64 = 2 * 60 * 60;
 
 pub async fn list(
     pool: &SqlitePool,
@@ -34,10 +40,12 @@ pub async fn list(
 ) -> sqlx::Result<Vec<Chat>> {
     sqlx::query_as!(
         Chat,
-        r#"SELECT c.id, c.title, c.agent, c.branch, c.running AS "running: bool", c.project_id,
+        r#"SELECT c.id, c.title, c.agent, c.branch, c.project_id,
+                  c.running = 1 AND (c.outside = 0 OR c.reported_at > unixepoch() - ?4) AS "running!: bool",
                   p.name AS project, c.user_id, u.name AS user, c.machine_id, m.name AS "machine?",
                   c.pull_number, c.pull_url, c.hosts AS "hosts: Json<Vec<String>>", c.task_id,
-                  p.key || '-' || t.number || ' ' || t.title AS "task?: String", c.group_id
+                  p.key || '-' || t.number || ' ' || t.title AS "task?: String", c.group_id,
+                  c.outside AS "outside: bool", c.outcome, c.reported_at
            FROM projects p JOIN chats c ON c.project_id = p.id JOIN users u ON u.id = c.user_id
            LEFT JOIN machines m ON m.id = c.machine_id LEFT JOIN tasks t ON t.id = c.task_id
            WHERE p.team_id = ?1 AND (?2 IS NULL OR c.id = ?2)
@@ -46,7 +54,8 @@ pub async fn list(
            ORDER BY c.id DESC"#,
         team_id,
         id,
-        user_id
+        user_id,
+        OUTSIDE_WORK_STOPS_AFTER
     )
     .fetch_all(pool)
     .await
@@ -278,7 +287,7 @@ pub async fn running(pool: &SqlitePool, machine_id: Option<&str>) -> sqlx::Resul
         r#"SELECT c.id, p.team_id, c.agent, c.branch, c.asked, c.session, c.heard, p.repo,
                   c.hosts AS "hosts: Json<Vec<String>>", c.tools_token
            FROM chats c JOIN projects p ON p.id = c.project_id
-           WHERE c.machine_id IS ? AND c.running = 1"#,
+           WHERE c.machine_id IS ? AND c.running = 1 AND c.outside = 0"#,
         machine_id
     )
     .fetch_all(pool)
@@ -339,4 +348,92 @@ pub async fn people(pool: &SqlitePool, chat_id: &str) -> sqlx::Result<(Vec<Strin
         },
         None => Default::default(),
     })
+}
+
+pub struct Work {
+    pub chat_id: String,
+    pub user_id: String,
+}
+
+pub async fn start_work(
+    pool: &SqlitePool,
+    task: &Task,
+    caller: &Caller,
+    branch: &str,
+) -> sqlx::Result<(String, i64)> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let id = new_id();
+    let number = sqlx::query_scalar!(
+        r#"INSERT INTO chats (id, project_id, user_id, agent, title, branch, asked, task_id, outside,
+                              work_number, reported_at, created_at)
+           VALUES (?1, ?2, ?3, ?4, ?5, ?6, '', ?7, 1,
+                   (SELECT COALESCE(MAX(work_number), 0) + 1 FROM chats WHERE task_id = ?7),
+                   unixepoch(), unixepoch())
+           RETURNING work_number AS "work_number!""#,
+        id,
+        caller.project_id,
+        caller.user_id,
+        caller.agent,
+        task.title,
+        branch,
+        task.id
+    )
+    .fetch_one(&mut *tx)
+    .await?;
+    add_event(&mut tx, &id, &serde_json::json!({"kind": "started", "branch": branch})).await?;
+    tx.commit().await?;
+    Ok((id, number))
+}
+
+pub async fn work(
+    pool: &SqlitePool,
+    team_id: &str,
+    (key, task_number, work_number): (&str, i64, i64),
+) -> sqlx::Result<Option<Work>> {
+    sqlx::query_as!(
+        Work,
+        r#"SELECT c.id AS chat_id, c.user_id
+           FROM chats c JOIN tasks t ON t.id = c.task_id JOIN projects p ON p.id = c.project_id
+           WHERE p.team_id = ? AND p.key = ? COLLATE NOCASE AND t.number = ? AND c.work_number = ?
+             AND c.outside = 1"#,
+        team_id,
+        key,
+        task_number,
+        work_number
+    )
+    .fetch_optional(pool)
+    .await
+}
+
+pub async fn report_work(pool: &SqlitePool, chat_id: &str, text: &str) -> sqlx::Result<()> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query!("UPDATE chats SET running = 1, reported_at = unixepoch() WHERE id = ?", chat_id)
+        .execute(&mut *tx)
+        .await?;
+    add_event(&mut tx, chat_id, &serde_json::json!({"kind": "said", "text": text})).await?;
+    tx.commit().await
+}
+
+pub async fn finish_work(
+    pool: &SqlitePool,
+    chat_id: &str,
+    outcome: &str,
+    pull: Option<(i64, &str)>,
+) -> sqlx::Result<()> {
+    let (pull_number, pull_url) = pull.unzip();
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    sqlx::query!(
+        "UPDATE chats SET running = 0, reported_at = unixepoch(), outcome = ?,
+                pull_number = COALESCE(?, pull_number), pull_url = COALESCE(?, pull_url)
+         WHERE id = ?",
+        outcome,
+        pull_number,
+        pull_url,
+        chat_id
+    )
+    .execute(&mut *tx)
+    .await?;
+    let finished = serde_json::json!({"kind": "finished", "outcome": outcome, "pull_url": pull_url});
+    add_event(&mut tx, chat_id, &finished).await?;
+    tx.commit().await
 }

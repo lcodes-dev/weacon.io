@@ -6,6 +6,7 @@ import { api, type Session } from "./api"
 import { Shell } from "./Shell"
 import { Invite } from "./accounts/Invite"
 import { SignIn } from "./accounts/SignIn"
+import { Allow } from "./agents/Allow"
 
 import "./app.css"
 
@@ -35,6 +36,7 @@ function App() {
           </Suspense>
         }
       />
+      <Route path="/oauth/authorize" element={user ? <Allow user={user} /> : <SignIn setup={setup_needed} />} />
       <Route path="*" element={user ? <Shell user={user} /> : <SignIn setup={setup_needed} />} />
     </Routes>
   )

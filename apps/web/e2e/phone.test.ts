@@ -48,6 +48,7 @@ test("every page fits a phone", async ({ page }) => {
     "/chats/new",
     "/settings/team",
     "/settings/machines",
+    "/settings/agents",
     "/settings/mail",
   ])
     problems.push(...(await misfits(page, path)))

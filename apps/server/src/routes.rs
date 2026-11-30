@@ -7,7 +7,9 @@ use tracing::Level;
 
 use crate::auth::team_member;
 use crate::error::ApiError;
-use crate::{AppState, accounts, chats, docs, groups, live, machines, projects, settings, tasks, web};
+use crate::{
+    AppState, accounts, agents, chats, docs, groups, live, machines, projects, settings, tasks, web,
+};
 
 pub fn router(state: AppState) -> Router {
     let log = TraceLayer::new_for_http()
@@ -36,6 +38,12 @@ pub fn router(state: AppState) -> Router {
         .route("/invites/{token}/accept", post(accounts::http::accept_invite))
         .route("/live", get(live::connect))
         .route("/tools", post(chats::http::call_tool))
+        .route("/oauth/register", post(agents::http::register))
+        .route("/oauth/authorize", get(agents::http::ask).post(agents::http::answer))
+        .route("/oauth/token", post(agents::http::token))
+        .route("/oauth/revoke", post(agents::http::revoke))
+        .route("/agents", get(agents::http::list_agents))
+        .route("/agents/{id}", delete(agents::http::disconnect_agent))
         .route("/machines", get(machines::http::list_machines).post(machines::http::pair))
         .route("/machines/codes", post(machines::http::code))
         .route("/machines/connect", get(machines::http::connect))
@@ -113,6 +121,11 @@ pub fn router(state: AppState) -> Router {
         .fallback(async || ApiError::not_found())
         .layer(log)
         .route("/health", get(web::health))
+        .with_state(state.clone());
+    let well_known = Router::new()
+        .route("/oauth-protected-resource", get(agents::http::protected_resource))
+        .route("/oauth-protected-resource/api/tools", get(agents::http::protected_resource))
+        .route("/oauth-authorization-server", get(agents::http::authorization_server))
         .with_state(state);
-    Router::new().nest("/api", api).fallback(web::serve_web)
+    Router::new().nest("/api", api).nest("/.well-known", well_known).fallback(web::serve_web)
 }

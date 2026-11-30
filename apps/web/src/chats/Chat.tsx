@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useEffect, useRef, useState } from "react"
 import { Link, useNavigate, useParams } from "react-router"
-import { agents, api, type OpenChat, type Team } from "../api"
+import { agentName, api, chatAgent, type OpenChat, type Team } from "../api"
 import { ChatEvents, useChatChange } from "./ChatEvents"
 
 type Part = { chat: OpenChat; path: string }
@@ -33,7 +33,10 @@ export function ChatPage({ team }: { team: Team }) {
       <Header chat={chat.data} path={path} team={team} />
       <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col gap-3 overflow-auto px-6 py-4 phone:px-4">
         <ChatEvents chat={chat.data} path={path} />
-        {running && <p className="animate-pulse text-ink2">{connected ? "Working…" : `Waiting for ${machine} to connect…`}</p>}
+        {running && <p className="animate-pulse text-ink2">{connected || chat.data.outside ? "Working…" : `Waiting for ${machine} to connect…`}</p>}
+        {chat.data.outside && !running && !chat.data.outcome && chat.data.reported_at && (
+          <p className="text-ink2">Stopped: no word from it since {new Date(chat.data.reported_at * 1000).toLocaleString()}</p>
+        )}
         <div ref={end} />
       </div>
       <div className="mx-auto flex w-full max-w-3xl flex-col gap-3 px-6 pb-4 phone:px-3 phone:pb-[max(12px,env(safe-area-inset-bottom))]">
@@ -45,7 +48,7 @@ export function ChatPage({ team }: { team: Team }) {
 }
 
 function Header({ chat, path, team }: Part & { team: Team }) {
-  const { title, project, branch, agent, machine, connected, mine, running, user, hosts, pull_number, pull_url, task } = chat
+  const { title, project, branch, machine, connected, mine, running, user, hosts, pull_number, pull_url, task } = chat
   const queryClient = useQueryClient()
   const navigate = useNavigate()
   const forget = useChatChange(path, (host: string) => api("DELETE", `${path}/hosts/${host}`))
@@ -68,9 +71,14 @@ function Header({ chat, path, team }: Part & { team: Team }) {
       </div>
       {remove.error && <p className="w-full text-acc">{remove.error.message}</p>}
       <span className="lbl flex w-full flex-wrap items-center gap-2">
-        {project} · {branch} · {agents[agent].name} ·
-        <span className={`size-2 rounded-full ${connected ? "bg-ok" : "bg-fld"}`} />
-        {machine ? `${machine}${connected ? "" : " (away)"}` : "machine removed"}
+        {project} · {branch} · <span>{chatAgent(chat)}</span>
+        {!chat.outside && (
+          <>
+            ·
+            <span className={`size-2 rounded-full ${connected ? "bg-ok" : "bg-fld"}`} />
+            {machine ? `${machine}${connected ? "" : " (away)"}` : "machine removed"}
+          </>
+        )}
         {!mine && ` · ${user}'s chat`}
         {chat.group_id && (
           <>
@@ -146,7 +154,7 @@ function Ask({ chat, path }: Part) {
   const say = useChatChange(path, () => api("POST", `${path}/messages`, { text }).then(() => setText("")))
   const stop = useChatChange(path, () => api("POST", `${path}/stop`))
   const error = say.error ?? stop.error
-  const name = agents[chat.agent].name
+  const name = agentName(chat.agent)
   return (
     <form
       className="composer"
