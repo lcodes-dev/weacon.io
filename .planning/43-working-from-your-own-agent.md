@@ -38,12 +38,13 @@ Three new tools put the agent's work on the task, so that the task's Agent chats
 
 | Tool | What it does |
 | --- | --- |
-| `start_work` | Says the agent is working on a task now, given the task's key and the branch it works on |
-| `report` | Says in one line what it is doing now |
-| `finish_work` | Says how it went, in a sentence, with the pull request's address if there is one |
+| `start_work` | Says the agent is working on a task now, given the task's key and the branch it works on, and answers with the work's name, as `SF-12/3` |
+| `report` | Says in one line what it is doing now, given the work's name |
+| `finish_work` | Says how it went, in a sentence, with the pull request's address if there is one, given the work's name |
 
-- **Work on a task is a chat with no machine.** `start_work` makes one for the person on that task, or picks up the one they already have there from an outside agent. It is private to the person and lists as "Claude Code, outside Weacon". Each `report` is a line in it, and `finish_work` ends it with its outcome and pull request. Its Changes tab links the pull request, since Weacon has no copy of the code.
-- **Nothing is kept between two requests.** Each of the three tools names its task, and the person and the task find the chat. That is all MCP's new spec needs.
+- **Work on a task is a chat with no machine.** Each `start_work` makes a new one, so two agents of one person on one task each have their own. It is private to the person and lists as "Claude Code, outside Weacon". Each `report` is a line in it, and `finish_work` ends it with its outcome and pull request. Its Changes tab links the pull request, since Weacon has no copy of the code.
+- **Nothing is kept between two requests.** The agent keeps the work's name in its conversation and gives it to `report` and `finish_work`, which find the chat by it and refuse one of another person. That is all MCP's new spec needs.
+- **An agent that stops without `finish_work`** leaves its chat working. After two hours with no call for it, the chat shows as stopped, with the time of its last report, and the task no longer counts it as working. A later `report` on it makes it working again.
 - **What the agent writes is the person's doing,** as with a chat's agent: a task it makes is asked for by them, and a page it proposes names the agent and the person.
 - **How to work a task is told by the server.** The MCP answer that describes the server carries short instructions: find the project with `projects`, read the task, call `start_work`, `report` as it goes, tick the checks it meets, propose a page's change when it changes what the page describes, and call `finish_work` at the end. Each agent shows these to its model, so the person installs nothing else.
 
@@ -52,7 +53,7 @@ Three new tools put the agent's work on the task, so that the task's Agent chats
 The server is its own OAuth server, for MCP clients only, and keeps it small:
 
 - **Where the client looks:** `/.well-known/oauth-protected-resource` names the server as the authorization server for `/api/tools`. `/.well-known/oauth-authorization-server` gives its `authorize`, `token` and `revoke` addresses, and says that it takes client ID metadata documents and PKCE with `S256`. A call to `/api/tools` without a token is answered `401` with a `WWW-Authenticate` header that points to the first address.
-- **The client** is the URL of its metadata document. The server fetches it once at `authorize` and takes from it the client's name and its redirect addresses. A redirect must be one the document lists. For an agent that signs in on the computer itself, that is `http://localhost` on any port, or `127.0.0.1`.
+- **The client** is the URL of its metadata document. The server fetches it once at `authorize`, over `https` only, following no redirect, and refuses an address that resolves to the server's own computer, a private network or a link-local range, checked on the address it connects to. It takes from it the client's name and its redirect addresses. A redirect must be one the document lists. An agent on the person's own computer gets its code back at `http://localhost` or `127.0.0.1`, on any port.
 - **Dynamic registration** is built only if one of the three agents still needs it, which the first step finds out.
 - **`authorize`** is a page of the web app, behind the person's session. Allow writes a grant: who, which team, which client and when. It sends back a code that is good once, for one minute, and is bound to the PKCE challenge and the redirect.
 - **`token`** trades a code for an access token that lasts an hour and a refresh token. A refresh gives a new pair and ends the old refresh token. The server keeps only their hashes, on the grant. It puts its own address in `iss`, and binds the token to `/api/tools`, the resource the client asked for.
@@ -62,7 +63,7 @@ The server is its own OAuth server, for MCP clients only, and keeps it small:
 ## What changes for safety
 
 - **A token in a person's agent opens what that person can do in the team,** apart from deleting and giving tasks to people, which no agent does. A repository's text that misleads the agent can so make and change tasks, and propose docs, in any project of the team. It can't change a page, delete anything or read another person's chat. That is no worse than what a chat's agent can do, and the grant can be disconnected.
-- **The access token lives in the agent's own settings,** where the agent keeps its other sign-ins. Weacon never sees it again after `token`.
+- **The access token lives in the agent's own settings,** where the agent keeps its other sign-ins. Weacon reads it on each call to `/api/tools` and keeps only its hash.
 - **The `authorize` page** is a page of Weacon's own address, posts with the session's cookie, and is checked like every other form.
 
 ## Where the code goes
@@ -80,8 +81,10 @@ The server is its own OAuth server, for MCP clients only, and keeps it small:
 - In `apps/server/tests/`, as a browser and an agent would:
   - the sign-in from start to end: the metadata, `authorize` with a signed-in person and a client document served by the test, the code traded for tokens with PKCE, a refresh, and `revoke`;
   - a wrong PKCE verifier, a used code, a redirect the document doesn't list, and an ended refresh token are refused;
+  - a client document on `http`, behind a redirect, or at a loopback or private address is refused;
   - with an access token each tool works on the project or task it names, and a project of another team isn't found;
-  - `start_work`, `report` and `finish_work` make, add to and end one chat on the task, and a second `start_work` picks it up again;
+  - `start_work`, `report` and `finish_work` make, add to and end a chat on the task; a second `start_work` makes a second chat, and finishing one leaves the other working; a work of another person is refused;
+  - a chat with no call for two hours shows as stopped, and a `report` makes it working again;
   - after disconnecting, the token is refused;
   - a request with no `initialize` before it is answered.
 - That each real agent signs in, follows the instructions and calls the tools can only be checked by hand.
