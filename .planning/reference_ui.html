@@ -438,6 +438,9 @@ const I = {
 const ic = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24">${I[n]}</svg>`;
 // The reference strips what would read as markup from names; the app escapes them instead.
 const plain = s => s.replace(/[<>&"]/g, '');
+let seq = 0;
+const newId = prefix => prefix + '-' + ++seq;
+const threads = () => [...Object.values(M), ...Object.values(S.extra)];
 const cleanKey = s => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const md = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
@@ -536,7 +539,7 @@ const filterName = () => S.projs.length === projects.length ? 'All projects' : S
 const filterTiles = () => S.projs.length === projects.length ? `<span class="pt" style="background:var(--sur2);color:var(--ink2)">${ic('grid')}</span>` : `<span class="tiles">${S.projs.map(id => pt(proj(id))).join('')}</span>`;
 const filterChips = () => S.projs.length === projects.length ? '<span class="chip">All projects</span>' : S.projs.map(id => `<span class="chip">${pt(proj(id))} ${proj(id).n}${S.projs.length > 1 ? `<button class="x" data-a="ptoggle" data-v="${id}" title="Remove">${ic('x')}</button>` : ''}</span>`).join('');
 const myLive = () => chats.filter(c => c.o === 'ada' && c.st !== 'done');
-const needsCount = () => (S.perm ? 0 : 1) + (S.req ? 0 : 1) + 2;
+const needsCount = () => (S.perm || !chat('c1') ? 0 : 1) + (S.req ? 0 : 1) + 2;
 const canRead = c => c.o === 'ada' || S.granted[c.id];
 
 const av = (id, cls = '') => { const p = people[id]; return `<span class="av ${cls}" style="background:${p.c}" title="${p.n}">${p.i}</span>`; };
@@ -621,7 +624,7 @@ function pHome() {
   const live = myLive();
   const mine = tasks.filter(t => t.o === 'ada' && t.s < 3);
   const needs = [];
-  if (!S.perm) needs.push(`<div class="card amb"><div class="row"><span class="ag">CC</span>${nl('<b>Claude Code wants to run <code>npm test</code></b>', 'ST-21 · Returns link on mobile · your chat · This Mac')}<span class="sub">4 min ago</span></div>
+  if (!S.perm && chat('c1')) needs.push(`<div class="card amb"><div class="row"><span class="ag">CC</span>${nl('<b>Claude Code wants to run <code>npm test</code></b>', 'ST-21 · Returns link on mobile · your chat · This Mac')}<span class="sub">4 min ago</span></div>
     <div class="row" style="gap:6px;flex-wrap:wrap"><button class="b sm pri" data-a="allow" data-v="once">Allow once</button><button class="b sm" data-a="allow" data-v="always">Always allow</button><button class="b sm ghost" data-a="allow" data-v="deny">Deny</button><span class="grow"></span><button class="b sm ghost" data-a="openchat" data-v="c1">Open chat ${ic('right')}</button></div></div>`);
   if (!S.req) needs.push(`<div class="card"><div class="row">${av('tomas')}${nl('<b>Tomás asks to read your Claude Code chat</b>', 'ST-21 · Returns link on mobile · yesterday')}<button class="b sm pri" data-a="share" data-v="yes">Share</button><button class="b sm ghost" data-a="share" data-v="no">Decline</button></div></div>`);
   needs.push(`<div class="card"><div class="row">${av('marco')}${nl('<b>Marco mentioned you</b> in #gift-wrap-at-checkout', '“@Ada can you take the price question to finance?” · 09:40')}<button class="b sm" data-a="opengroup" data-v="g1">Reply</button></div></div>`);
@@ -973,11 +976,11 @@ function newProjectModal() {
   return `<div class="modal" role="dialog">${head}${body}<div class="row">${n.step ? `<button class="b ghost" data-a="npstep" data-v="-1">Back</button>` : ''}<span class="grow"></span>${n.step < last ? `<button class="b pri" data-a="npstep" data-v="1"${n.step === 0 && n.repo === null ? ' disabled' : ''}>Next</button>` : `<button class="b pri" data-a="npcreate">Create ${esc(n.name || 'project')}</button>`}</div></div>`;
 }
 function makeProject(n) {
-  const id = 'p' + Date.now().toString(36);
+  const id = newId('p');
   if (!n.name) { n.name = 'Untitled project'; n.key = 'UP'; }
   projects.push({id, k:n.key, n:n.name, repo:n.repo, c:n.c, last:'just now', br:(n.repo ? n.br : []).map(b => [b, 1, null]), docs:n.repo ? 'none' : 'manual', autoDocs:!!(n.repo && n.docs), pages:0, files:n.repo ? FILES.length : 0, behind:0, mapping:!!n.repo});
   S.projPage = id; S.projTab = 'overview'; S.pop = null; S.page = 'project'; S.gview = null; S.mapDir = ''; S.mapFile = null;
-  if (n.repo) setTimeout(() => { const p = proj(id); p.mapping = false; p.br.forEach(b => b[2] = 'c09f1e3'); if (n.docs) { p.docs = 'writing'; setTimeout(() => { p.docs = 'fresh'; p.pages = 3; [['Overview', 'tech'], ['Getting started', 'user'], ['Architecture', 'tech']].forEach(([t, tab], i) => DOCS.push({id:id + i, p:id, tab, t, files:['src/'], by:'the writer, just now', body:['Written from main at c09f1e3.']})); render(); }, 3000); } render(); }, 2500);
+  if (n.repo) setTimeout(() => { const p = proj(id); if (!p) return; p.mapping = false; p.br.forEach(b => b[2] = 'c09f1e3'); if (n.docs) { p.docs = 'writing'; setTimeout(() => { if (!proj(id)) return; p.docs = 'fresh'; p.pages = 3; [['Overview', 'tech'], ['Getting started', 'user'], ['Architecture', 'tech']].forEach(([t, tab], i) => DOCS.push({id:id + i, p:id, tab, t, files:['src/'], by:'the writer, just now', body:['Written from main at c09f1e3.']})); render(); }, 3000); } render(); }, 2500);
   toast(n.repo ? `${n.name} created. Mapping ${n.br[0] || 'main'}${n.docs ? ', then writing docs' : ''}` : `${n.name} created`);
 }
 const PAGES = {home:pHome, tasks:pTasks, task:pTask, chat:pChat, weacon:pWeacon, group:pGroup, dm:pDM, docs:pDocs, projects:pProjects, project:pProject};
@@ -1153,7 +1156,7 @@ function send(id, text) {
     setTimeout(() => {
       S.typing = null;
       if (isChat) { const c = chat(id); M[id].push({k:'a', ag:c.ag, name:c.agent, sub:c.m, t:'On it. I’ll report back here, and the task will show what changed.'}); }
-      else if (id === 'weacon' && ctx) { const d = docOf(ctx), pid = 'pr' + Date.now().toString(36); PROPS.push({id:pid, doc:d.id, from:'weacon', who:'ada', group:'g1', why:'Asked by Ada in her Weacon chat: ' + text, blocks:[{old:d.body[d.body.length - 1], neu:d.body[d.body.length - 1] + ' ' + text.replace(/\.$/, '') + '.'}]}); S.extra[id].push({k:'w', t:`I proposed a change to “${d.t}”. It changes nothing until someone accepts it.`}); S.extra[id].push({k:'prop', id:pid}); }
+      else if (id === 'weacon' && ctx) { const d = docOf(ctx), pid = newId('pr'); PROPS.push({id:pid, doc:d.id, from:'weacon', who:'ada', group:'g1', why:'Asked by Ada in her Weacon chat: ' + text, blocks:[{old:d.body[d.body.length - 1], neu:d.body[d.body.length - 1] + ' ' + text.replace(/\.$/, '') + '.'}]}); S.extra[id].push({k:'w', t:`I proposed a change to “${d.t}”. It changes nothing until someone accepts it.`}); S.extra[id].push({k:'prop', id:pid}); }
       else if (/task/i.test(text)) { const n = 'ST-' + (1 + Math.max(...tasks.filter(t => t.p === 'st').map(t => +t.id.slice(3)))); tasks.push({id:n, p:'st', t:text.replace(/@weacon/i, '').slice(0, 48), s:0, o:'ada', brief:text, checks:[], doc:'Overview'}); S.extra[id].push({k:'w', t:'Made it.', task:n}); }
       else S.extra[id].push({k:'w', t:'From the Storefront docs and tasks: the release waits on ST-21’s Safari check and ST-22’s size tables. Everything else is in review or done.', refs:['ST-21', 'ST-22']});
       render();
@@ -1174,14 +1177,16 @@ const act = {
   projgo(v) { if (v === 'map') S.projTab = 'map'; else if (v === 'docs') act.ponly(S.projPage, {dataset:{go:'docs'}}); else act.ponly(S.projPage, {dataset:{go:v}}); },
   mapdir(v) { const {root, at} = graphLayout(); S.gfrom = S.gview; S.mapDir = v; S.mapFile = null; S.gview = fitView(at.get(v) || root); },
   mapfile(v) { S.mapFile = v; },
-  docsrun(v) { const p = proj(v); if (p.docs === 'review') { p.docs = 'fresh'; p.behind = 0; S.projs = [v]; act.docprops(); return; }
+  docsrun(v) { const p = proj(v); if (p.docs === 'review') { S.projs = [v]; act.docprops(); return; }
     p.docs = 'writing'; toast('The writer is reading the branch again');
-    setTimeout(() => { p.docs = 'review'; PROPS.push({id:'pw' + Date.now(), doc:null, p:v, title:'What changed on ' + p.br[0][0], tab:'tech', from:'writer', why:p.behind + ' commits since the docs were written.', blocks:[{old:null, neu:'Written from the newest commit of ' + p.br[0][0] + '.'}]}); render(); }, 2500); },
+    setTimeout(() => { p.docs = 'review'; PROPS.push({id:newId('pw'), doc:null, p:v, title:'What changed on ' + p.br[0][0], tab:'tech', from:'writer', why:p.behind + ' commits since the docs were written.', blocks:[{old:null, neu:'Written from the newest commit of ' + p.br[0][0] + '.'}]}); render(); }, 2500); },
   pcolor(v) { proj(S.projPage).c = v; toast('Saved'); },
   pbranch(v) { const b = proj(S.projPage).br[+v]; b[1] = b[1] ? 0 : 1; if (b[1] && !b[2]) setTimeout(() => { b[2] = 'f3e2a91'; render(); }, 2000); toast(b[1] ? `Mapping ${b[0]}` : `Stopped mapping ${b[0]}`); },
   pdelete() { const p = proj(S.projPage); if ((document.getElementById('delname') || {}).value !== p.n) { toast('Type the project’s name to delete it'); return; } if (projects.length === 1) { toast('A team keeps at least one project'); return; }
     projects.splice(projects.indexOf(p), 1); const gone = x => x.p === p.id;
     tasks.splice(0, tasks.length, ...tasks.filter(t => !gone(t))); chats.splice(0, chats.length, ...chats.filter(c => task(c.task)));
+    threads().forEach(list => list.splice(0, list.length, ...list.filter(m => (!m.chat || chat(m.chat)) && (!m.task || task(m.task)))));
+    threads().flat().forEach(m => { if (m.refs) m.refs = m.refs.filter(task); });
     groups.forEach(g => { if (gone(g)) g.p = null; }); DOCS.splice(0, DOCS.length, ...DOCS.filter(d => !gone(d))); PROPS.splice(0, PROPS.length, ...PROPS.filter(x => x.doc ? docOf(x.doc) : !gone(x)));
     S.doc = null; S.projs = S.projs.filter(x => x !== p.id); if (!S.projs.length) S.projs = projects.map(x => x.id); go('projects'); toast(p.n + ' deleted'); },
   newproj() { S.np = {step:0, repo:null, name:'', key:'', c:COLORS[4], br:['main'], docs:'1'}; S.pop = 'newproj'; },
@@ -1201,7 +1206,7 @@ const act = {
     let d = x.doc && docOf(x.doc);
     if (!d && x.blocks.some(b => b.st === 'ok')) { d = {id:'new' + DOCS.length, p:x.p, tab:x.tab, t:x.title, files:['src/components/SizeGuide.tsx'], by:'the writer, just now', body:[]}; DOCS.push(d); }
     if (d) x.blocks.filter(b => b.st === 'ok').forEach(b => { const at = b.old ? d.body.indexOf(b.old) : -1; if (at >= 0) d.body[at] = b.neu; else d.body.push(b.neu); d.by = 'you, just now'; });
-    PROPS.splice(PROPS.indexOf(x), 1); toast(x.blocks.some(b => b.st === 'ok') ? 'Accepted. The page has a new version' : 'Rejected');
+    PROPS.splice(PROPS.indexOf(x), 1); const xp = proj(x.p || docOf(x.doc).p); if (xp.docs === 'review' && !PROPS.some(y => (y.p || docOf(y.doc).p) === xp.id)) { xp.docs = 'fresh'; xp.behind = 0; } toast(x.blocks.some(b => b.st === 'ok') ? 'Accepted. The page has a new version' : 'Rejected');
     S.prop = null; if (!projProps().length && d) { S.docMode = 'read'; S.doc = d.id; S.docTab = d.tab; }
   },
   docnew(v) { const pid = v || S.projs[0], d = {id:'new' + DOCS.length, p:pid, tab:S.docTab, t:'Untitled page', files:[], by:'you, just now', body:['']}; DOCS.push(d); S.doc = d.id; S.docMode = 'edit'; S.docList = false; if (!S.projs.includes(pid)) S.projs = S.projs.concat(pid); go('docs'); },
@@ -1262,7 +1267,7 @@ document.addEventListener('input', e => {
   if (e.target.id === 'palq') { S.palQ = e.target.value; S.palSel = 0; document.getElementById('pallist').innerHTML = palItems().html; }
   if (e.target.dataset.filter === 'repo') { const q = e.target.value.toLowerCase(); document.querySelectorAll('#repolist .lrow').forEach(b => { b.style.display = b.textContent.toLowerCase().includes(q) ? '' : 'none'; }); }
   if (e.target.dataset.save) { const p = proj(S.projPage), k = e.target.dataset.save; const value = plain(e.target.value);
-    if (k === 'k') { const key = cleanKey(value), old = p.k; tasks.filter(t => t.p === p.id).forEach(t => { const id = key + t.id.slice(old.length); chats.forEach(c => { if (c.task === t.id) c.task = id; }); t.id = id; }); p.k = key; } else p[k] = value; clearTimeout(saveTimer); saveTimer = setTimeout(() => { toast('Saved'); render(); }, 700); }
+    if (k === 'k') { const key = cleanKey(value), old = p.k; tasks.filter(t => t.p === p.id).forEach(t => { const id = key + t.id.slice(old.length); chats.forEach(c => { if (c.task === t.id) c.task = id; }); threads().flat().forEach(m => { if (m.task === t.id) m.task = id; if (m.refs) m.refs = m.refs.map(r => r === t.id ? id : r); }); t.id = id; }); p.k = key; } else p[k] = value; clearTimeout(saveTimer); saveTimer = setTimeout(() => { toast('Saved'); render(); }, 700); }
   if (e.target.dataset.filter === 'proj') { const q = e.target.value.toLowerCase(); document.querySelectorAll('#projlist .mrow').forEach(b => { b.style.display = b.textContent.toLowerCase().includes(q) ? '' : 'none'; }); }
 });
 addEventListener('resize', () => { if (innerWidth < 720 && S.view !== 'phone') { S.view = 'phone'; render(); } });
