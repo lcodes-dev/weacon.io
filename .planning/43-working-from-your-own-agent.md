@@ -53,7 +53,7 @@ Three new tools put the agent's work on the task, so that the task's Agent chats
 The server is its own OAuth server, for MCP clients only, and keeps it small:
 
 - **Where the client looks:** `/.well-known/oauth-protected-resource` names the server as the authorization server for `/api/tools`. `/.well-known/oauth-authorization-server` gives its `authorize`, `token` and `revoke` addresses, and says that it takes client ID metadata documents and PKCE with `S256`. A call to `/api/tools` without a token is answered `401` with a `WWW-Authenticate` header that points to the first address.
-- **The client** is the URL of its metadata document. The server fetches it once at `authorize`, over `https` only, following no redirect, and refuses an address that resolves to the server's own computer, a private network or a link-local range, checked on the address it connects to. It takes from it the client's name and its redirect addresses. A redirect must be one the document lists. An agent on the person's own computer gets its code back at `http://localhost` or `127.0.0.1`, on any port.
+- **The client** is the URL of its metadata document. The server fetches it once at `authorize`, over `https` only, following no redirect, and refuses any address that isn't public: the server's own computer, private, link-local, shared (`100.64.0.0/10`) and every other special-use range, checked on the address it connects to. It takes from it the client's name and its redirect addresses. A redirect must be one the document lists. An agent on the person's own computer gets its code back at `http://localhost` or `127.0.0.1`, on any port.
 - **Dynamic registration** is built only if one of the three agents still needs it, which the first step finds out.
 - **`authorize`** is a page of the web app, behind the person's session. Allow writes a grant: who, which team, which client and when. It sends back a code that is good once, for one minute, and is bound to the PKCE challenge and the redirect.
 - **`token`** trades a code for an access token that lasts an hour and a refresh token. A refresh gives a new pair and ends the old refresh token. The server keeps only their hashes, on the grant. It puts its own address in `iss`, and binds the token to `/api/tools`, the resource the client asked for.
@@ -81,7 +81,7 @@ The server is its own OAuth server, for MCP clients only, and keeps it small:
 - In `apps/server/tests/`, as a browser and an agent would:
   - the sign-in from start to end: the metadata, `authorize` with a signed-in person and a client document served by the test, the code traded for tokens with PKCE, a refresh, and `revoke`;
   - a wrong PKCE verifier, a used code, a redirect the document doesn't list, and an ended refresh token are refused;
-  - a client document on `http`, behind a redirect, or at a loopback or private address is refused;
+  - a client document on `http`, behind a redirect, or at a loopback, private or shared address is refused;
   - with an access token each tool works on the project or task it names, and a project of another team isn't found;
   - `start_work`, `report` and `finish_work` make, add to and end a chat on the task; a second `start_work` makes a second chat, and finishing one leaves the other working; a work of another person is refused;
   - a chat with no call for two hours shows as stopped, and a `report` makes it working again;
