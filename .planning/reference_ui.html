@@ -912,7 +912,7 @@ function miniMap() {
     : `<circle cx="${c.x}" cy="${c.y}" r="${c.r}" fill="var(--ink)" fill-opacity=".04" stroke="var(--fld)"/>`).join('')}</svg>`;
 }
 function healthChip(p) {
-  return p.mapping ? '<span class="chip v">Mapping…</span>' : p.docs === 'stale' ? `<span class="chip a">Docs ${p.behind} commits behind</span>` : p.docs === 'writing' ? '<span class="chip v">Writing docs…</span>' : p.docs === 'manual' ? '' : p.docs === 'none' ? '<span class="chip">No docs yet</span>' : '<span class="chip ok">Docs up to date</span>';
+  return p.mapping ? '<span class="chip v">Mapping…</span>' : p.docs === 'stale' ? `<span class="chip a">Docs ${p.behind} commits behind</span>` : p.docs === 'writing' ? '<span class="chip v">Writing docs…</span>' : p.docs === 'manual' ? '' : p.docs === 'review' ? '<span class="chip a">Docs to review</span>' : p.docs === 'none' ? '<span class="chip">No docs yet</span>' : '<span class="chip ok">Docs up to date</span>';
 }
 function docsStatus(id, compact) {
   const p = proj(id);
@@ -959,7 +959,7 @@ function pProject() {
   };
 }
 const COLORS = ['#c44a27', '#6e5aab', '#2f6f62', '#8a6a1f', '#2a78d6', '#b0446d'];
-const REPOS = [['northwind/storefront', 'st'], ['northwind/app', 'mb'], ['northwind/ops-tools', 'op'], ['northwind/www', 'mk'], ['northwind/warehouse-api', null, 'Rust · updated 2 days ago'], ['northwind/design-system', null, 'TypeScript · updated last week'], ['northwind/infra', null, 'HCL · updated 3 weeks ago']];
+const REPOS = [['northwind/storefront'], ['northwind/app'], ['northwind/ops-tools'], ['northwind/www'], ['northwind/warehouse-api', 'Rust · updated 2 days ago'], ['northwind/design-system', 'TypeScript · updated last week'], ['northwind/infra', 'HCL · updated 3 weeks ago']];
 const titleOf = repo => repo.split('/')[1].split('-').map(w => w.length <= 3 && w !== 'app' ? w.toUpperCase() : w[0].toUpperCase() + w.slice(1)).join(' ');
 const keyOf = name => (name.split(' ').length > 1 ? name.split(' ').map(w => w[0]).join('') : name.slice(0, 2)).toUpperCase().slice(0, 3);
 function newProjectModal() {
@@ -968,7 +968,7 @@ function newProjectModal() {
   const last = steps.length - 1;
   const head = `<div class="row"><h3 class="grow">New project</h3><button class="icb" data-a="close">${ic('x')}</button></div><div class="wiz">${steps.map((s, i) => `<span class="${i === n.step ? 'on' : i < n.step ? 'done' : ''}">${i < n.step ? ic('check') : i + 1} ${s}</span>`).join('')}</div>`;
   let body;
-  if (n.step === 0) body = `<div class="minput" style="padding:0 8px 6px">${ic('search')}<input placeholder="Search northwind’s repositories" data-filter="repo"></div><div class="tbl" id="repolist">${REPOS.map(([r, used, sub]) => `<button class="lrow${n.repo === r ? ' sel' : ''}" data-a="nprepo" data-v="${r}"${used ? ' disabled' : ''}>${ic('pr')}${nl(`<span class="mono">${r}</span>`, used ? 'Already the project ' + proj(used).n : sub)}${n.repo === r ? ic('check') : ''}</button>`).join('')}<button class="lrow${n.repo === '' ? ' sel' : ''}" data-a="nprepo" data-v="">${ic('doc')}${nl('No repository', 'Tasks and docs only; connect one later')}</button></div><span class="sub">Not listed? The team’s GitHub app can’t see it yet. <button class="lnk" style="font:inherit" data-a="toast" data-v="Opens GitHub to add the repository to the app">Add it on GitHub</button></span>`;
+  if (n.step === 0) body = `<div class="minput" style="padding:0 8px 6px">${ic('search')}<input placeholder="Search northwind’s repositories" data-filter="repo"></div><div class="tbl" id="repolist">${REPOS.map(([r, sub]) => { const used = projects.find(x => x.repo === r); return `<button class="lrow${n.repo === r ? ' sel' : ''}" data-a="nprepo" data-v="${r}"${used ? ' disabled' : ''}>${ic('pr')}${nl(`<span class="mono">${r}</span>`, used ? 'Already the project ' + used.n : sub)}${n.repo === r ? ic('check') : ''}</button>`; }).join('')}<button class="lrow${n.repo === '' ? ' sel' : ''}" data-a="nprepo" data-v="">${ic('doc')}${nl('No repository', 'Tasks and docs only; connect one later')}</button></div><span class="sub">Not listed? The team’s GitHub app can’t see it yet. <button class="lnk" style="font:inherit" data-a="toast" data-v="Opens GitHub to add the repository to the app">Add it on GitHub</button></span>`;
   else if (n.step === 1) body = `${n.repo === '' ? '<div class="lock">' + ic('info') + ' No repository: no code map and no automatic docs. Connect one later in Settings.</div>' : ''}<div class="row" style="align-items:flex-end"><label class="fld grow"><span class="lbl">Name</span><input class="inp" id="npname" value="${esc(n.name)}"></label><label class="fld"><span class="lbl">Key</span><input class="inp mono" id="npkey" style="width:90px" value="${n.key}"></label></div><span class="sub">Tasks will read ${n.key}-1, ${n.key}-2… Everyone in ${team().n} sees the project.</span>
       <div class="fld"><span class="lbl">Colour</span><span class="row" style="gap:6px">${COLORS.map(c => `<button class="sw${n.c === c ? ' on' : ''}" style="background:${c}" data-a="npset" data-v="c:${c}" aria-label="Colour"></button>`).join('')}</span></div>`;
   else body = n.repo ? `<div class="fld"><span class="lbl">Branches to map</span>${[['main', 'default branch'], ['develop', ''], ['release/2026-12', '']].map(([b, s]) => `<button class="chk" data-a="npbranch" data-v="${b}"><span class="tg${n.br.includes(b) ? ' on' : ''}"></span><span class="mono grow">${b}</span><span class="sub">${s}</span></button>`).join('')}</div>
@@ -1188,7 +1188,7 @@ const act = {
     threads().forEach(list => list.splice(0, list.length, ...list.filter(m => (!m.chat || chat(m.chat)) && (!m.task || task(m.task)))));
     threads().flat().forEach(m => { if (m.refs) m.refs = m.refs.filter(task); });
     groups.forEach(g => { if (gone(g)) g.p = null; }); DOCS.splice(0, DOCS.length, ...DOCS.filter(d => !gone(d))); PROPS.splice(0, PROPS.length, ...PROPS.filter(x => x.doc ? docOf(x.doc) : !gone(x)));
-    S.doc = null; S.projs = S.projs.filter(x => x !== p.id); if (!S.projs.length) S.projs = projects.map(x => x.id); go('projects'); toast(p.n + ' deleted'); },
+    S.doc = null; if (S.wctx && !docOf(S.wctx)) S.wctx = null; S.projs = S.projs.filter(x => x !== p.id); if (!S.projs.length) S.projs = projects.map(x => x.id); go('projects'); toast(p.n + ' deleted'); },
   newproj() { S.np = {step:0, repo:null, name:'', key:'', c:COLORS[4], br:['main'], docs:'1'}; S.pop = 'newproj'; },
   nprepo(v) { const n = S.np; n.repo = v; n.name = v ? titleOf(v) : ''; n.key = keyOf(n.name); n.step = 1; },
   npstep(v) { const n = S.np; const nm = document.getElementById('npname'), k = document.getElementById('npkey'); if (nm) n.name = plain(nm.value); if (k) n.key = cleanKey(k.value); n.step = Math.max(0, Math.min(n.repo === '' ? 1 : 2, n.step + +v)); },
