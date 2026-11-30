@@ -1150,7 +1150,7 @@ function send(id, text) {
     setTimeout(() => {
       S.typing = null;
       if (isChat) { const c = chat(id); M[id].push({k:'a', ag:c.ag, name:c.agent, sub:c.m, t:'On it. I’ll report back here, and the task will show what changed.'}); }
-      else if (id === 'weacon' && ctx) { const d = docOf(ctx), pid = 'pr' + (PROPS.length + 10); PROPS.push({id:pid, doc:d.id, from:'weacon', who:'ada', group:'g1', why:'Asked by Ada in her Weacon chat: ' + text, blocks:[{old:d.body[d.body.length - 1], neu:d.body[d.body.length - 1] + ' ' + text.replace(/\.$/, '') + '.'}]}); S.extra[id].push({k:'w', t:`I proposed a change to “${d.t}”. It changes nothing until someone accepts it.`}); S.extra[id].push({k:'prop', id:pid}); }
+      else if (id === 'weacon' && ctx) { const d = docOf(ctx), pid = 'pr' + Date.now().toString(36); PROPS.push({id:pid, doc:d.id, from:'weacon', who:'ada', group:'g1', why:'Asked by Ada in her Weacon chat: ' + text, blocks:[{old:d.body[d.body.length - 1], neu:d.body[d.body.length - 1] + ' ' + text.replace(/\.$/, '') + '.'}]}); S.extra[id].push({k:'w', t:`I proposed a change to “${d.t}”. It changes nothing until someone accepts it.`}); S.extra[id].push({k:'prop', id:pid}); }
       else if (/task/i.test(text)) { const n = 'ST-' + (1 + Math.max(...tasks.filter(t => t.p === 'st').map(t => +t.id.slice(3)))); tasks.push({id:n, p:'st', t:text.replace(/@weacon/i, '').slice(0, 48), s:0, o:'ada', brief:text, checks:[], doc:'Overview'}); S.extra[id].push({k:'w', t:'Made it.', task:n}); }
       else S.extra[id].push({k:'w', t:'From the Storefront docs and tasks: the release waits on ST-21’s Safari check and ST-22’s size tables. Everything else is in review or done.', refs:['ST-21', 'ST-22']});
       render();
