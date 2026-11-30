@@ -436,6 +436,9 @@ const I = {
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>'
 };
 const ic = (n, cls = 'i') => `<svg class="${cls}" viewBox="0 0 24 24">${I[n]}</svg>`;
+// The reference strips what would read as markup from names; the app escapes them instead.
+const plain = s => s.replace(/[<>&"]/g, '');
+const cleanKey = s => s.toUpperCase().replace(/[^A-Z0-9]/g, '');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const md = s => esc(s).replace(/`([^`]+)`/g, '<code>$1</code>');
 
@@ -1183,7 +1186,7 @@ const act = {
     S.doc = null; S.projs = S.projs.filter(x => x !== p.id); if (!S.projs.length) S.projs = projects.map(x => x.id); go('projects'); toast(p.n + ' deleted'); },
   newproj() { S.np = {step:0, repo:null, name:'', key:'', c:COLORS[4], br:['main'], docs:'1'}; S.pop = 'newproj'; },
   nprepo(v) { const n = S.np; n.repo = v; n.name = v ? titleOf(v) : ''; n.key = keyOf(n.name); n.step = 1; },
-  npstep(v) { const n = S.np; const nm = document.getElementById('npname'), k = document.getElementById('npkey'); if (nm) n.name = nm.value; if (k) n.key = k.value.toUpperCase(); n.step = Math.max(0, Math.min(n.repo === '' ? 1 : 2, n.step + +v)); },
+  npstep(v) { const n = S.np; const nm = document.getElementById('npname'), k = document.getElementById('npkey'); if (nm) n.name = plain(nm.value); if (k) n.key = cleanKey(k.value); n.step = Math.max(0, Math.min(n.repo === '' ? 1 : 2, n.step + +v)); },
   npset(v) { const [k, x] = v.split(':'); S.np[k] = x; },
   npbranch(v) { const n = S.np; n.br = n.br.includes(v) ? n.br.filter(b => b !== v) : n.br.concat(v); },
   npcreate() { act.npstep('0'); makeProject(S.np); },
@@ -1258,8 +1261,8 @@ document.addEventListener('keydown', e => {
 document.addEventListener('input', e => {
   if (e.target.id === 'palq') { S.palQ = e.target.value; S.palSel = 0; document.getElementById('pallist').innerHTML = palItems().html; }
   if (e.target.dataset.filter === 'repo') { const q = e.target.value.toLowerCase(); document.querySelectorAll('#repolist .lrow').forEach(b => { b.style.display = b.textContent.toLowerCase().includes(q) ? '' : 'none'; }); }
-  if (e.target.dataset.save) { const p = proj(S.projPage), k = e.target.dataset.save; const value = e.target.value.replace(/[<>&"]/g, '');
-    if (k === 'k') { const key = value.toUpperCase(), old = p.k; tasks.filter(t => t.p === p.id).forEach(t => { const id = key + t.id.slice(old.length); chats.forEach(c => { if (c.task === t.id) c.task = id; }); t.id = id; }); p.k = key; } else p[k] = value; clearTimeout(saveTimer); saveTimer = setTimeout(() => { toast('Saved'); render(); }, 700); }
+  if (e.target.dataset.save) { const p = proj(S.projPage), k = e.target.dataset.save; const value = plain(e.target.value);
+    if (k === 'k') { const key = cleanKey(value), old = p.k; tasks.filter(t => t.p === p.id).forEach(t => { const id = key + t.id.slice(old.length); chats.forEach(c => { if (c.task === t.id) c.task = id; }); t.id = id; }); p.k = key; } else p[k] = value; clearTimeout(saveTimer); saveTimer = setTimeout(() => { toast('Saved'); render(); }, 700); }
   if (e.target.dataset.filter === 'proj') { const q = e.target.value.toLowerCase(); document.querySelectorAll('#projlist .mrow').forEach(b => { b.style.display = b.textContent.toLowerCase().includes(q) ? '' : 'none'; }); }
 });
 addEventListener('resize', () => { if (innerWidth < 720 && S.view !== 'phone') { S.view = 'phone'; render(); } });
