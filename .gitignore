@@ -9,3 +9,4 @@ weacon.files/
 
 apps/web/test-results/
 apps/web/playwright-report/
+*.tsbuildinfo
