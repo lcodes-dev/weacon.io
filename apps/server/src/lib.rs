@@ -9,6 +9,7 @@ mod live;
 mod machines;
 pub mod mail;
 pub mod map;
+pub mod oauth;
 mod pages;
 mod projects;
 pub mod search;
@@ -56,6 +57,8 @@ pub struct AppState {
     pub embed: search::Embed,
     /// Seals the secrets the database holds.
     pub server_key: secrets::ServerKey,
+    /// Fetches the metadata document of an agent's client: `oauth::fetch_document`, or a stand-in in tests.
+    pub client_documents: oauth::FetchDocument,
 }
 
 /// Seconds since 1970.
@@ -162,6 +165,12 @@ pub fn router(state: AppState) -> Router {
             get(tasks::docs),
         )
         .route("/tools", post(tools::call))
+        .route("/oauth/register", post(oauth::register))
+        .route("/oauth/authorize", get(oauth::ask).post(oauth::answer))
+        .route("/oauth/token", post(oauth::token))
+        .route("/oauth/revoke", post(oauth::revoke))
+        .route("/agents", get(oauth::connected))
+        .route("/agents/{id}", delete(oauth::disconnect))
         .route("/teams/{id}/groups", get(groups::list).post(groups::create))
         .route(
             "/teams/{id}/groups/{group_id}",
@@ -221,8 +230,22 @@ pub fn router(state: AppState) -> Router {
         .layer(log)
         // Added after the layer, so health checks aren't logged.
         .route("/health", get(health))
+        .with_state(state.clone());
+    let well_known = Router::new()
+        .route("/oauth-protected-resource", get(oauth::protected_resource))
+        .route(
+            "/oauth-protected-resource/api/tools",
+            get(oauth::protected_resource),
+        )
+        .route(
+            "/oauth-authorization-server",
+            get(oauth::authorization_server),
+        )
         .with_state(state);
-    Router::new().nest("/api", api).fallback(web::serve)
+    Router::new()
+        .nest("/api", api)
+        .nest("/.well-known", well_known)
+        .fallback(web::serve)
 }
 
 async fn health(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {

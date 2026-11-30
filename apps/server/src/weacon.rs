@@ -84,7 +84,7 @@ async fn answer(
     asked: String,
 ) -> Result<String, String> {
     // The same tools, as Anthropic names their parts.
-    let tools = tools::tools();
+    let tools = tools::tools(false);
     let tool = |tool: &Value| {
         let (name, does, takes) = (&tool["name"], &tool["description"], &tool["inputSchema"]);
         json!({"name": name, "description": does, "input_schema": takes})

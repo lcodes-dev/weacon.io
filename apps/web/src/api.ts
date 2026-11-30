@@ -38,9 +38,19 @@ export const agents = {
 }
 
 /** A person, their agent, or the team's. */
-export function who(person: string | null, agent: keyof typeof agents | "weacon" | null) {
+export function who(person: string | null, agent: string | null) {
   if (agent === "weacon") return "Weacon"
-  return (person ?? "Someone who left") + (agent ? `'s ${agents[agent].name}` : "")
+  return (person ?? "Someone who left") + (agent ? `'s ${agentName(agent)}` : "")
+}
+
+/** One of the agents Weacon runs, or the name of a client a person let in from outside. */
+export function agentName(agent: string) {
+  return agent in agents ? agents[agent as Agent].name : agent
+}
+
+/** What runs a chat: an agent on a machine, or one outside Weacon. */
+export function chatAgent(chat: Chat) {
+  return chat.outside ? `${chat.agent}, outside Weacon` : agentName(chat.agent)
 }
 
 /** Your own computer or virtual machine, whose core runs agents for you. */
@@ -59,7 +69,8 @@ export type Machine = {
 export type Chat = {
   id: string
   title: string
-  agent: Agent
+  /** For a chat `outside` Weacon, the name of the client the person let in. */
+  agent: string
   branch: string
   /** Whether the agent is working on a turn now. */
   running: boolean
@@ -79,7 +90,15 @@ export type Chat = {
   task: string | null
   /** The group its agent answers in, when its owner called it there. */
   group_id: string | null
+  /** Whether an agent outside Weacon works in it, on the person's own computer, which has no machine here. */
+  outside: boolean
+  /** How the outside agent's work ended, and when it last reported. */
+  outcome: string | null
+  reported_at: number | null
 }
+
+/** An agent outside Weacon that the person let in to a team. */
+export type ConnectedAgent = { id: string; name: string; team: string; used_at: number | null; created_at: number }
 
 /** Some members of a team and what they write to each other. One without a name is called by its other members'. */
 export type Group = {
@@ -153,6 +172,9 @@ export type ChatEvent = { id: string } & (
   /** The agent made a task or changed one, which `name` calls as SF-12 Returns link. */
   | { kind: "task"; task_id: string; name: string; made: boolean }
   | { kind: "proposal"; title: string; new: boolean }
+  /** An agent outside Weacon started work on the chat's task, on a branch of its own copy. */
+  | { kind: "started"; branch: string }
+  | { kind: "finished"; outcome: string; pull_url: string | null }
 )
 
 /** A chat as its page shows it. Only the person it is `mine` for writes in it. */

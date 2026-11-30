@@ -1,11 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 import { OverlayHost } from "@ui-sdk/react/overlays"
-import { CheckIcon, ChevronsUpDownIcon, LogOutIcon, MenuIcon, PlusIcon, SettingsIcon, TextIcon } from "lucide-react"
+import { CheckIcon, ChevronsUpDownIcon, LogOutIcon, MenuIcon, PlugIcon, PlusIcon, SettingsIcon, TextIcon } from "lucide-react"
 import { lazy, Suspense, useEffect, useState } from "react"
 import { Link, NavLink, Route, Routes, useLocation, useMatch } from "react-router"
-import { agents, api, groupName, type Chat, type Group, type Machine, type MailConfig, type Project, type Team, type TeamDetails, type User } from "../api"
+import { agents, api, chatAgent, groupName, type Chat, type Group, type Machine, type MailConfig, type Project, type Team, type TeamDetails, type User } from "../api"
 import { useLive } from "../live"
 import { ChatPage } from "../routes/Chat"
+import { ConnectAgent } from "../routes/ConnectAgent"
 import { GroupPage } from "../routes/Group"
 import { Machines } from "../routes/Machines"
 import { MailSettings } from "../routes/MailSettings"
@@ -98,6 +99,7 @@ export function Shell({ user }: { user: User }) {
             <Route path="/chats/:id" element={<ChatPage team={team} />} />
             <Route path="/settings/team" element={<TeamSettings key={team.id} team={team} user={user} />} />
             <Route path="/settings/machines" element={<Machines />} />
+            <Route path="/settings/agents" element={<ConnectAgent />} />
             {user.is_owner && <Route path="/settings/mail" element={<MailSettings />} />}
             <Route path="*" element={<p className="flex h-full items-center justify-center text-ink2">No chat open</p>} />
           </Routes>
@@ -211,7 +213,7 @@ function Chats({ team, user }: { team: Team; user: User }) {
             <span className="truncate">{chat.title}</span>
             <span className="sub">
               {whose && `${chat.user} · `}
-              {chat.project} · {agents[chat.agent].name}
+              {chat.project} · {chatAgent(chat)}
             </span>
           </span>
         </NavLink>
@@ -248,6 +250,10 @@ function YourMachines() {
       <NavLink to="/settings/machines" end className="nav text-ink2">
         <PlusIcon className="size-3.5 w-6" />
         {machines.data?.length ? "Your machines" : "Add a machine"}
+      </NavLink>
+      <NavLink to="/settings/agents" end className="nav text-ink2">
+        <PlugIcon className="size-3.5 w-6" />
+        Connect your agent
       </NavLink>
     </nav>
   )

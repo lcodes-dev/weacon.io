@@ -133,6 +133,12 @@ async fn own(state: &AppState, user: &User, team_id: &str, id: &str) -> Result<C
 
 /// The chat's machine, where its folder and its agent are.
 fn machine(chat: &Chat) -> Result<&str, ApiError> {
+    if chat.outside {
+        return Err(refused(format!(
+            "{} works outside Weacon, where it was started",
+            chat.agent
+        )));
+    }
     let gone = || refused("This chat's machine was removed, and its folder with it");
     chat.machine_id.as_deref().ok_or_else(gone)
 }
@@ -168,7 +174,7 @@ pub async fn delete(
     Path((team_id, id)): Path<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
     let chat = own(&state, &user, &team_id, &id).await?;
-    if chat.running {
+    if chat.running && !chat.outside {
         return Err(busy());
     }
     if chat.machine_id.is_some() {

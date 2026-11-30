@@ -4,7 +4,7 @@ import { Input } from "@ui-sdk/react/input"
 import { XIcon } from "lucide-react"
 import { useState } from "react"
 import { Link, useNavigate, useParams, useSearchParams } from "react-router"
-import { agents, api, statuses, type Chat, type Docs, type Project, type Status, type Task, type Team, type TeamDetails, type User } from "../api"
+import { api, chatAgent, statuses, type Chat, type Docs, type Project, type Status, type Task, type Team, type TeamDetails, type User } from "../api"
 import { Board, BoardCard, BoardColumn } from "../components/Board"
 
 const statusKeys = Object.keys(statuses) as Status[]
@@ -350,7 +350,7 @@ function Panel({ team, user, project, task, name, path, close }: PanelProps) {
             {chat.title}
           </Link>
           <span className="shrink-0 text-[12px] text-ink2">
-            {chat.user} · {agents[chat.agent].name}
+            {chat.user} · {chatAgent(chat)}
           </span>
           {chat.pull_url && (
             <a href={chat.pull_url} target="_blank" rel="noreferrer" className="shrink-0 underline">
